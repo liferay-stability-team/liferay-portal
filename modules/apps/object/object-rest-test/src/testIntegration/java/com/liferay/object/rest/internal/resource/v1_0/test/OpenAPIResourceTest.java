@@ -41,6 +41,7 @@ import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.service.CompanyLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
+import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.util.CompanyTestUtil;
@@ -712,6 +713,8 @@ public class OpenAPIResourceTest {
 				"JSONObject/Object1", "JSONObject/properties"
 			).toString(),
 			JSONCompareMode.LENIENT);
+
+		_testGetOpenAPIWithSystemObjectRelationshipWithoutSystemObjectDefinitionManager();
 	}
 
 	@Test
@@ -788,6 +791,45 @@ public class OpenAPIResourceTest {
 				Http.Method.GET
 			).toString(),
 			JSONCompareMode.STRICT);
+	}
+
+	@TestInfo("LPD-116750")
+	private void _testGetOpenAPIWithSystemObjectRelationshipWithoutSystemObjectDefinitionManager()
+		throws Exception {
+
+		String name = ObjectDefinitionTestUtil.getRandomName();
+
+		ObjectDefinition systemObjectDefinition =
+			ObjectDefinitionTestUtil.addUnmodifiableSystemObjectDefinition(
+				null, TestPropsValues.getUserId(), name, null,
+				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString()),
+				name, null, null,
+				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString()),
+				ObjectDefinitionConstants.SCOPE_COMPANY, null, 1,
+				Collections.emptyList());
+
+		try {
+			ObjectRelationship objectRelationship =
+				ObjectRelationshipTestUtil.addObjectRelationship(
+					_objectDefinition, systemObjectDefinition,
+					TestPropsValues.getUserId(),
+					ObjectRelationshipConstants.TYPE_ONE_TO_MANY);
+
+			JSONObject propertiesJSONObject = JSONUtil.getValueAsJSONObject(
+				HTTPTestUtil.invokeToJSONObject(
+					null,
+					_objectDefinition.getRESTContextPath() + "/openapi.json",
+					Http.Method.GET),
+				"JSONObject/components", "JSONObject/schemas",
+				"JSONObject/Object1", "JSONObject/properties");
+
+			Assert.assertFalse(
+				propertiesJSONObject.has(objectRelationship.getName()));
+		}
+		finally {
+			_objectDefinitionLocalService.deleteObjectDefinition(
+				systemObjectDefinition);
+		}
 	}
 
 	@Inject
