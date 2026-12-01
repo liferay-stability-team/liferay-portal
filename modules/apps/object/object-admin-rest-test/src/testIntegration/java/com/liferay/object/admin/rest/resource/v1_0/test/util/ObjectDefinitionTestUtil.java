@@ -68,4 +68,20 @@ public class ObjectDefinitionTestUtil {
 			Collections.emptyList());
 	}
 
+	public static ObjectDefinition addUnmodifiableSystemObjectDefinition()
+		throws Exception {
+
+		String name =
+			com.liferay.object.test.util.ObjectDefinitionTestUtil.
+				getRandomName();
+
+		return com.liferay.object.test.util.ObjectDefinitionTestUtil.
+			addUnmodifiableSystemObjectDefinition(
+				null, TestPropsValues.getUserId(), name, null,
+				LocalizedMapUtil.getLocalizedMap(name), name, null, null,
+				LocalizedMapUtil.getLocalizedMap(name),
+				ObjectDefinitionConstants.SCOPE_COMPANY, null, 1,
+				Collections.emptyList());
+	}
+
 }

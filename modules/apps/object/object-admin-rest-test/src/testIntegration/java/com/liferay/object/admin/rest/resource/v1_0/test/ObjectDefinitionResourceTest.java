@@ -172,6 +172,7 @@ public class ObjectDefinitionResourceTest
 		_testGetObjectDefinition();
 		_testGetObjectDefinitionWithRootObjectDefinitionExternalReferenceCodes();
 		_testGetObjectDefinitionWithWorkflowDefinitionLink();
+		_testGetObjectDefinitionWithoutSystemObjectDefinitionManager();
 	}
 
 	@Override
@@ -2978,6 +2979,37 @@ public class ObjectDefinitionResourceTest
 				new HashSet<>(
 					Arrays.asList(
 						objectDefinition.getWorkflowDefinitionLinks())));
+		}
+	}
+
+	@TestInfo("LPD-116750")
+	private void _testGetObjectDefinitionWithoutSystemObjectDefinitionManager()
+		throws Exception {
+
+		String name = ObjectDefinitionTestUtil.getRandomName();
+
+		com.liferay.object.model.ObjectDefinition
+			serviceBuilderObjectDefinition =
+				ObjectDefinitionTestUtil.addUnmodifiableSystemObjectDefinition(
+					null, TestPropsValues.getUserId(), name, null,
+					LocalizedMapUtil.getLocalizedMap(
+						RandomTestUtil.randomString()),
+					name, null, null,
+					LocalizedMapUtil.getLocalizedMap(
+						RandomTestUtil.randomString()),
+					ObjectDefinitionConstants.SCOPE_COMPANY, null, 1,
+					Collections.emptyList());
+
+		try {
+			ObjectDefinition objectDefinition =
+				objectDefinitionResource.getObjectDefinition(
+					serviceBuilderObjectDefinition.getObjectDefinitionId());
+
+			Assert.assertFalse(objectDefinition.getEnableLocalization());
+		}
+		finally {
+			_objectDefinitionLocalService.deleteObjectDefinition(
+				serviceBuilderObjectDefinition);
 		}
 	}
 
