@@ -13935,6 +13935,52 @@ public class ObjectEntryLocalServiceTest {
 
 			Assert.assertEquals(
 				objectEntry1.getObjectEntryId(), jsonObject.getLong("id"));
+
+			_updateObjectEntry(objectEntry1.getObjectEntryId(), values);
+
+			objectEntryValues = _objectEntryLocalService.getValues(
+				objectEntry1.getObjectEntryId());
+
+			Assert.assertEquals(
+				TestPropsValues.getUserId(),
+				GetterUtil.getLong(
+					objectEntryValues.get(relationshipObjectField.getName())));
+
+			Map<String, Serializable> changedValues =
+				HashMapBuilder.<String, Serializable>put(
+					relationshipObjectField.getName(),
+					RandomTestUtil.randomLong()
+				).build();
+
+			String message =
+				"The value for " + relationshipObjectField.getName() +
+					" does not exist";
+
+			AssertUtils.assertFailure(
+				ObjectEntryValuesException.NoSuchRelatedObjectEntry.class,
+				message,
+				() -> _updateObjectEntry(
+					objectEntry2.getObjectEntryId(), changedValues));
+
+			_updateObjectEntry(
+				objectEntry2.getObjectEntryId(),
+				HashMapBuilder.<String, Serializable>put(
+					relationshipObjectField.getName(), 0L
+				).build());
+
+			objectEntryValues = _objectEntryLocalService.getValues(
+				objectEntry2.getObjectEntryId());
+
+			Assert.assertEquals(
+				0,
+				GetterUtil.getLong(
+					objectEntryValues.get(relationshipObjectField.getName())));
+
+			AssertUtils.assertFailure(
+				ObjectEntryValuesException.NoSuchRelatedObjectEntry.class,
+				message,
+				() -> _addObjectEntry(
+					0, objectDefinition.getObjectDefinitionId(), values));
 		}
 		finally {
 			if (serviceRegistration != null) {
