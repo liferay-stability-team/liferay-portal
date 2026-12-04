@@ -10,13 +10,17 @@ import com.liferay.document.library.repository.authorization.capability.Authoriz
 import com.liferay.document.library.repository.authorization.oauth2.OAuth2AuthorizationException;
 import com.liferay.document.library.repository.authorization.oauth2.Token;
 import com.liferay.document.library.repository.authorization.oauth2.TokenStore;
+import com.liferay.petra.string.StringBundler;
 import com.liferay.portal.kernel.exception.PortalException;
+import com.liferay.portal.kernel.log.Log;
+import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.repository.DocumentRepository;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.kernel.util.PortalUtil;
 import com.liferay.portal.kernel.util.Validator;
 import com.liferay.sharepoint.rest.repository.internal.configuration.SharepointRepositoryConfiguration;
 import com.liferay.sharepoint.rest.repository.internal.document.library.repository.authorization.oauth2.SharepointRepositoryAuthenticationResult;
+import com.liferay.sharepoint.rest.repository.internal.document.library.repository.authorization.oauth2.SharepointRepositoryInteractionRequiredException;
 import com.liferay.sharepoint.rest.repository.internal.document.library.repository.authorization.oauth2.SharepointRepositoryRequestState;
 import com.liferay.sharepoint.rest.repository.internal.document.library.repository.authorization.oauth2.SharepointRepositoryTokenBroker;
 
@@ -84,10 +88,12 @@ public class SharepointRepositoryAuthorizationCapability
 			return true;
 		}
 
+		HttpServletRequest httpServletRequest =
+			PortalUtil.getHttpServletRequest(portletRequest);
+
 		Token token = _tokenStore.get(
 			_sharepointRepositoryConfiguration.name(),
-			PortalUtil.getUserId(
-				PortalUtil.getHttpServletRequest(portletRequest)));
+			PortalUtil.getUserId(httpServletRequest));
 
 		if (token == null) {
 			return true;
@@ -95,6 +101,19 @@ public class SharepointRepositoryAuthorizationCapability
 
 		if (token.isExpired()) {
 			return Validator.isNull(token.getRefreshToken());
+		}
+
+		try {
+			_requestAccessToken(httpServletRequest, token);
+		}
+		catch (SharepointRepositoryInteractionRequiredException
+					sharepointRepositoryInteractionRequiredException) {
+
+			_deleteToken(
+				httpServletRequest,
+				sharepointRepositoryInteractionRequiredException);
+
+			return true;
 		}
 
 		return false;
@@ -116,13 +135,42 @@ public class SharepointRepositoryAuthorizationCapability
 				PortalUtil.getUserId(httpServletRequest));
 
 			if (token != null) {
-				_requestAccessToken(httpServletRequest, token);
+				try {
+					_requestAccessToken(httpServletRequest, token);
+
+					return;
+				}
+				catch (SharepointRepositoryInteractionRequiredException
+							sharepointRepositoryInteractionRequiredException) {
+
+					_deleteToken(
+						httpServletRequest,
+						sharepointRepositoryInteractionRequiredException);
+				}
 			}
-			else {
-				_requestAuthorizationGrant(
-					httpServletRequest, httpServletResponse);
-			}
+
+			_requestAuthorizationGrant(httpServletRequest, httpServletResponse);
 		}
+	}
+
+	private void _deleteToken(
+			HttpServletRequest httpServletRequest,
+			SharepointRepositoryInteractionRequiredException
+				sharepointRepositoryInteractionRequiredException)
+		throws PortalException {
+
+		long userId = PortalUtil.getUserId(httpServletRequest);
+
+		if (_log.isWarnEnabled()) {
+			_log.warn(
+				StringBundler.concat(
+					"Deleting the Sharepoint token of user ", userId,
+					" because it requires interactive authorization: ",
+					sharepointRepositoryInteractionRequiredException.
+						getMessage()));
+		}
+
+		_tokenStore.delete(_sharepointRepositoryConfiguration.name(), userId);
 	}
 
 	private String _getRedirectURI(HttpServletRequest httpServletRequest) {
@@ -236,6 +284,9 @@ public class SharepointRepositoryAuthorizationCapability
 				error, description);
 		}
 	}
+
+	private static final Log _log = LogFactoryUtil.getLog(
+		SharepointRepositoryAuthorizationCapability.class);
 
 	private final DocumentRepository _documentRepository;
 	private final SharepointRepositoryTokenBroker

@@ -29,6 +29,8 @@ import com.liferay.portal.kernel.json.JSONException;
 import com.liferay.portal.kernel.json.JSONFactoryUtil;
 import com.liferay.portal.kernel.json.JSONObject;
 import com.liferay.portal.kernel.json.JSONUtil;
+import com.liferay.portal.kernel.log.Log;
+import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.model.CompanyConstants;
 import com.liferay.portal.kernel.search.Query;
 import com.liferay.portal.kernel.search.SearchContext;
@@ -41,6 +43,7 @@ import com.liferay.portal.kernel.util.UnicodeProperties;
 import com.liferay.portal.kernel.util.Validator;
 import com.liferay.sharepoint.rest.repository.internal.configuration.SharepointRepositoryConfiguration;
 import com.liferay.sharepoint.rest.repository.internal.document.library.repository.authorization.oauth2.SharepointRepositoryAuthenticationResult;
+import com.liferay.sharepoint.rest.repository.internal.document.library.repository.authorization.oauth2.SharepointRepositoryInteractionRequiredException;
 import com.liferay.sharepoint.rest.repository.internal.document.library.repository.authorization.oauth2.SharepointRepositoryTokenBroker;
 import com.liferay.sharepoint.rest.repository.internal.document.library.repository.authorization.oauth2.util.SharepointRepositoryTokenBrokerFactoryUtil;
 import com.liferay.sharepoint.rest.repository.internal.document.library.repository.external.model.SharepointFileEntry;
@@ -796,6 +799,25 @@ public class SharepointExtRepository implements ExtRepository {
 
 			throw new PortalException(exception);
 		}
+		catch (SharepointRepositoryInteractionRequiredException
+					sharepointRepositoryInteractionRequiredException) {
+
+			if (_log.isWarnEnabled()) {
+				_log.warn(
+					StringBundler.concat(
+						"Deleting the Sharepoint token of user ",
+						PrincipalThreadLocal.getUserId(),
+						" because it requires interactive authorization: ",
+						sharepointRepositoryInteractionRequiredException.
+							getMessage()));
+			}
+
+			_tokenStore.delete(
+				_sharepointRepositoryConfiguration.name(),
+				PrincipalThreadLocal.getUserId());
+
+			throw sharepointRepositoryInteractionRequiredException;
+		}
 	}
 
 	private <T extends ExtRepositoryObject> List<T>
@@ -1011,6 +1033,9 @@ public class SharepointExtRepository implements ExtRepository {
 
 	private static final String _RESULTS_SOURCE_ID =
 		"8413cd39-2156-4e00-b54d-11efd9abdb89";
+
+	private static final Log _log = LogFactoryUtil.getLog(
+		SharepointExtRepository.class);
 
 	private String _libraryPath;
 	private final Map<String, Object> _properties;

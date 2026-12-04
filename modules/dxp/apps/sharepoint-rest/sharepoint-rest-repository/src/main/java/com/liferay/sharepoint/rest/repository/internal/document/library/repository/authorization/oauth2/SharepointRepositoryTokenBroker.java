@@ -21,6 +21,8 @@ import com.microsoft.aad.msal4j.ClientCredentialFactory;
 import com.microsoft.aad.msal4j.ConfidentialClientApplication;
 import com.microsoft.aad.msal4j.IAccount;
 import com.microsoft.aad.msal4j.IAuthenticationResult;
+import com.microsoft.aad.msal4j.MsalInteractionRequiredException;
+import com.microsoft.aad.msal4j.MsalServiceException;
 import com.microsoft.aad.msal4j.Prompt;
 import com.microsoft.aad.msal4j.ResponseMode;
 import com.microsoft.aad.msal4j.SilentParameters;
@@ -97,7 +99,8 @@ public class SharepointRepositoryTokenBroker {
 
 	public SharepointRepositoryAuthenticationResult requestAccessTokenSilently(
 			Token token)
-		throws ExecutionException, InterruptedException, MalformedURLException {
+		throws ExecutionException, InterruptedException, MalformedURLException,
+			   SharepointRepositoryInteractionRequiredException {
 
 		ConfidentialClientApplication confidentialClientApplication =
 			_getConfidentialClientApplication();
@@ -107,17 +110,28 @@ public class SharepointRepositoryTokenBroker {
 			token.getAccessToken()
 		);
 
-		IAuthenticationResult iAuthenticationResult =
-			confidentialClientApplication.acquireTokenSilently(
-				SilentParameters.builder(
-					_getScopes(), _getIAccount(confidentialClientApplication)
-				).build()
-			).get();
+		try {
+			IAuthenticationResult iAuthenticationResult =
+				confidentialClientApplication.acquireTokenSilently(
+					SilentParameters.builder(
+						_getScopes(),
+						_getIAccount(confidentialClientApplication)
+					).build()
+				).get();
 
-		return new SharepointRepositoryAuthenticationResult(
-			iAuthenticationResult,
-			confidentialClientApplication.tokenCache(
-			).serialize());
+			return new SharepointRepositoryAuthenticationResult(
+				iAuthenticationResult,
+				confidentialClientApplication.tokenCache(
+				).serialize());
+		}
+		catch (ExecutionException executionException) {
+			if (_isInteractionRequired(executionException.getCause())) {
+				throw new SharepointRepositoryInteractionRequiredException(
+					executionException.getCause());
+			}
+
+			throw executionException;
+		}
 	}
 
 	private ConfidentialClientApplication _getConfidentialClientApplication()
@@ -142,12 +156,18 @@ public class SharepointRepositoryTokenBroker {
 
 	private IAccount _getIAccount(
 			ConfidentialClientApplication confidentialClientApplication)
-		throws ExecutionException, InterruptedException {
+		throws ExecutionException, InterruptedException,
+			   SharepointRepositoryInteractionRequiredException {
 
 		CompletableFuture<Set<IAccount>> accounts =
 			confidentialClientApplication.getAccounts();
 
 		Set<IAccount> iAccounts = accounts.get();
+
+		if (iAccounts.isEmpty()) {
+			throw new SharepointRepositoryInteractionRequiredException(
+				"The token cache does not contain an account");
+		}
 
 		Iterator<IAccount> iterator = iAccounts.iterator();
 
@@ -164,6 +184,26 @@ public class SharepointRepositoryTokenBroker {
 		scopes.remove("profile");
 
 		return scopes;
+	}
+
+	private boolean _isInteractionRequired(Throwable throwable) {
+		while (throwable != null) {
+			if (throwable instanceof MsalInteractionRequiredException) {
+				return true;
+			}
+
+			if (throwable instanceof MsalServiceException) {
+				MsalServiceException msalServiceException =
+					(MsalServiceException)throwable;
+
+				return StringUtil.equalsIgnoreCase(
+					msalServiceException.errorCode(), "invalid_grant");
+			}
+
+			throwable = throwable.getCause();
+		}
+
+		return false;
 	}
 
 	private final Map<String, Object> _properties;
