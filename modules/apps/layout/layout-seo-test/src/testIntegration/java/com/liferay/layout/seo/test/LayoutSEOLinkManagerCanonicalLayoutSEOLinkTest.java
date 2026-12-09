@@ -25,6 +25,7 @@ import com.liferay.layout.display.page.constants.LayoutDisplayPageWebKeys;
 import com.liferay.layout.page.template.model.LayoutPageTemplateEntry;
 import com.liferay.layout.page.template.service.LayoutPageTemplateEntryLocalService;
 import com.liferay.layout.page.template.test.util.DisplayPageTemplateTestUtil;
+import com.liferay.layout.seo.canonical.url.LayoutSEOCanonicalURLProvider;
 import com.liferay.layout.seo.kernel.LayoutSEOLink;
 import com.liferay.layout.seo.kernel.LayoutSEOLinkManager;
 import com.liferay.layout.seo.service.LayoutSEOEntryLocalService;
@@ -38,6 +39,8 @@ import com.liferay.portal.configuration.test.util.ConfigurationTemporarySwapper;
 import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
+import com.liferay.portal.kernel.model.User;
+import com.liferay.portal.kernel.model.UserGroup;
 import com.liferay.portal.kernel.model.VirtualLayoutConstants;
 import com.liferay.portal.kernel.model.impl.VirtualLayout;
 import com.liferay.portal.kernel.portlet.constants.FriendlyURLResolverConstants;
@@ -47,6 +50,8 @@ import com.liferay.portal.kernel.service.GroupLocalService;
 import com.liferay.portal.kernel.service.LayoutLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.ServiceContextThreadLocal;
+import com.liferay.portal.kernel.service.UserGroupLocalService;
+import com.liferay.portal.kernel.service.UserLocalService;
 import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
@@ -55,6 +60,8 @@ import com.liferay.portal.kernel.test.util.GroupTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
+import com.liferay.portal.kernel.test.util.UserGroupTestUtil;
+import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.HashMapDictionaryBuilder;
@@ -380,20 +387,58 @@ public class LayoutSEOLinkManagerCanonicalLayoutSEOLinkTest {
 	public void testGetCanonicalLayoutURLCustomCanonicalURLEnabled()
 		throws Exception {
 
-		_layoutSEOEntryLocalService.updateLayoutSEOEntry(
-			TestPropsValues.getUserId(), _group.getGroupId(), false,
-			_layout.getLayoutId(), true,
-			Collections.singletonMap(LocaleUtil.getDefault(), _CANONICAL_URL),
-			ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
+		Group group = GroupTestUtil.addGroup();
+		User user = UserTestUtil.addUser();
+		UserGroup userGroup = UserGroupTestUtil.addUserGroup();
 
-		String canonicalURL = _portal.getCanonicalURL(
-			RandomTestUtil.randomString(), _themeDisplay, _layout, true, false);
+		try {
 
-		LayoutSEOLink canonicalLayoutSEOLink =
-			_layoutSEOLinkManager.getCanonicalLayoutSEOLink(
-				_layout, LocaleUtil.getDefault(), canonicalURL, _themeDisplay);
+			// Layout
 
-		Assert.assertEquals(_CANONICAL_URL, canonicalLayoutSEOLink.getHref());
+			_layoutSEOEntryLocalService.updateLayoutSEOEntry(
+				TestPropsValues.getUserId(), _group.getGroupId(), false,
+				_layout.getLayoutId(), true,
+				Collections.singletonMap(
+					LocaleUtil.getDefault(), _CANONICAL_URL),
+				ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
+
+			String canonicalURL = _portal.getCanonicalURL(
+				RandomTestUtil.randomString(), _themeDisplay, _layout, true,
+				false);
+
+			LayoutSEOLink canonicalLayoutSEOLink =
+				_layoutSEOLinkManager.getCanonicalLayoutSEOLink(
+					_layout, LocaleUtil.getDefault(), canonicalURL,
+					_themeDisplay);
+
+			Assert.assertEquals(
+				_CANONICAL_URL, canonicalLayoutSEOLink.getHref());
+
+			// Site layout
+
+			String siteCanonicalURL =
+				"https://" + RandomTestUtil.randomString();
+
+			List<String> hrefs = _getHrefs(
+				new VirtualLayout(
+					_addLayout(siteCanonicalURL, group, false),
+					user.getGroup()));
+
+			Assert.assertFalse(hrefs.contains(siteCanonicalURL));
+
+			// User group layout
+
+			_assertUserGroupLayoutHrefs(false, user, userGroup);
+
+			// User group private layout
+
+			_assertUserGroupLayoutHrefs(true, user, userGroup);
+		}
+		finally {
+			_groupLocalService.deleteGroup(group);
+			_userLocalService.deleteUser(user);
+			_userGroupLocalService.deleteUserGroup(userGroup);
+		}
 	}
 
 	@FeatureFlag("LPD-57283")
@@ -623,6 +668,38 @@ public class LayoutSEOLinkManagerCanonicalLayoutSEOLinkTest {
 			_serviceContext);
 	}
 
+	private Layout _addLayout(
+			String canonicalURL, Group group, boolean privateLayout)
+		throws Exception {
+
+		Layout layout = LayoutTestUtil.addTypePortletLayout(
+			group, privateLayout);
+
+		_layoutSEOEntryLocalService.updateLayoutSEOEntry(
+			TestPropsValues.getUserId(), group.getGroupId(),
+			layout.isPrivateLayout(), layout.getLayoutId(), true,
+			Collections.singletonMap(LocaleUtil.getDefault(), canonicalURL),
+			ServiceContextTestUtil.getServiceContext(group.getGroupId()));
+
+		return layout;
+	}
+
+	private void _assertUserGroupLayoutHrefs(
+			boolean privateLayout, User user, UserGroup userGroup)
+		throws Exception {
+
+		String canonicalURL = "https://" + RandomTestUtil.randomString();
+
+		List<String> hrefs = _getHrefs(
+			new VirtualLayout(
+				_addLayout(canonicalURL, userGroup.getGroup(), privateLayout),
+				user.getGroup()));
+
+		for (String href : hrefs) {
+			Assert.assertEquals(hrefs.toString(), canonicalURL, href);
+		}
+	}
+
 	private String _getCustomAssetDisplayPageURL(
 			JournalArticle journalArticle, Layout layout,
 			ThemeDisplay themeDisplay)
@@ -635,6 +712,35 @@ public class LayoutSEOLinkManagerCanonicalLayoutSEOLinkTest {
 			layout.getFriendlyURL(LocaleUtil.getSiteDefault()),
 			StringPool.SLASH, _classNameId, StringPool.SLASH,
 			journalArticle.getResourcePrimKey());
+	}
+
+	private List<String> _getHrefs(Layout layout) throws Exception {
+		List<String> hrefs = new ArrayList<>();
+
+		String canonicalURL = _portal.getCanonicalURL(
+			RandomTestUtil.randomString(), _themeDisplay, layout, false, false);
+
+		LayoutSEOLink canonicalLayoutSEOLink =
+			_layoutSEOLinkManager.getCanonicalLayoutSEOLink(
+				layout, LocaleUtil.getDefault(), canonicalURL, _themeDisplay);
+
+		hrefs.add(canonicalLayoutSEOLink.getHref());
+
+		Map<Locale, String> canonicalURLMap =
+			_layoutSEOCanonicalURLProvider.getCanonicalURLMap(
+				layout, _themeDisplay);
+
+		hrefs.add(canonicalURLMap.get(LocaleUtil.getDefault()));
+
+		for (LayoutSEOLink layoutSEOLink :
+				_layoutSEOLinkManager.getLocalizedLayoutSEOLinks(
+					layout, LocaleUtil.getDefault(), canonicalURL,
+					Collections.singleton(LocaleUtil.getDefault()))) {
+
+			hrefs.add(layoutSEOLink.getHref());
+		}
+
+		return hrefs;
 	}
 
 	private ThemeDisplay _getThemeDisplay() throws Exception {
@@ -834,6 +940,9 @@ public class LayoutSEOLinkManagerCanonicalLayoutSEOLinkTest {
 		_layoutPageTemplateEntryLocalService;
 
 	@Inject
+	private LayoutSEOCanonicalURLProvider _layoutSEOCanonicalURLProvider;
+
+	@Inject
 	private LayoutSEOEntryLocalService _layoutSEOEntryLocalService;
 
 	@Inject
@@ -844,5 +953,11 @@ public class LayoutSEOLinkManagerCanonicalLayoutSEOLinkTest {
 
 	private ServiceContext _serviceContext;
 	private ThemeDisplay _themeDisplay;
+
+	@Inject
+	private UserGroupLocalService _userGroupLocalService;
+
+	@Inject
+	private UserLocalService _userLocalService;
 
 }
