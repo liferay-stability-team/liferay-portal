@@ -117,6 +117,26 @@ public class LayoutSEOEntryLocalServiceImpl
 	}
 
 	@Override
+	public LayoutSEOEntry fetchAddressableLayoutSEOEntry(Layout layout) {
+		LayoutSEOEntry layoutSEOEntry = fetchLayoutSEOEntry(layout);
+
+		if ((layoutSEOEntry == null) || !(layout instanceof VirtualLayout)) {
+			return layoutSEOEntry;
+		}
+
+		VirtualLayout virtualLayout = (VirtualLayout)layout;
+
+		Group sourceGroup = _groupLocalService.fetchGroup(
+			virtualLayout.getSourceGroupId());
+
+		if ((sourceGroup != null) && sourceGroup.isUserGroup()) {
+			return layoutSEOEntry;
+		}
+
+		return null;
+	}
+
+	@Override
 	public LayoutSEOEntry fetchLayoutSEOEntry(Layout layout) {
 		if (layout instanceof VirtualLayout) {
 			VirtualLayout virtualLayout = (VirtualLayout)layout;
