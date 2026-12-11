@@ -1143,7 +1143,7 @@ public class ObjectEntryKeywordQueryContributor
 	private List<String> _tokenizeKeywords(String keywords) {
 		KeywordTokenizer keywordTokenizer = new KeywordTokenizer();
 
-		return keywordTokenizer.tokenize(keywords);
+		return ListUtil.unique(keywordTokenizer.tokenize(keywords));
 	}
 
 	private static final String _OBJECT_ENTRY_SHARED_OBJECT_DEFINITION_IDS =
