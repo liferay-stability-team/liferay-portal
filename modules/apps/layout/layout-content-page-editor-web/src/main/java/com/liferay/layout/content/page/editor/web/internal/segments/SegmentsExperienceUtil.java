@@ -11,8 +11,10 @@ import com.liferay.fragment.processor.PortletRegistry;
 import com.liferay.fragment.service.FragmentEntryLinkLocalServiceUtil;
 import com.liferay.layout.content.page.editor.web.internal.util.layout.structure.LayoutStructureUtil;
 import com.liferay.layout.page.template.service.LayoutPageTemplateStructureLocalServiceUtil;
+import com.liferay.layout.util.structure.FragmentDropZoneLayoutStructureItem;
 import com.liferay.layout.util.structure.FragmentStyledLayoutStructureItem;
 import com.liferay.layout.util.structure.LayoutStructure;
+import com.liferay.layout.util.structure.LayoutStructureItem;
 import com.liferay.portal.kernel.comment.CommentManager;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.json.JSONFactoryUtil;
@@ -402,6 +404,41 @@ public class SegmentsExperienceUtil {
 			layoutFullURL, "segmentsExperienceId", segmentsExperienceId);
 	}
 
+	private static void _updateFragmentDropZoneIds(
+		FragmentStyledLayoutStructureItem fragmentStyledLayoutStructureItem,
+		LayoutStructure layoutStructure, String newNamespace,
+		String oldNamespace) {
+
+		if (Objects.equals(newNamespace, oldNamespace)) {
+			return;
+		}
+
+		for (String childrenItemId :
+				fragmentStyledLayoutStructureItem.getChildrenItemIds()) {
+
+			LayoutStructureItem layoutStructureItem =
+				layoutStructure.getLayoutStructureItem(childrenItemId);
+
+			if (!(layoutStructureItem instanceof
+					FragmentDropZoneLayoutStructureItem
+						fragmentDropZoneLayoutStructureItem)) {
+
+				continue;
+			}
+
+			String fragmentDropZoneId =
+				fragmentDropZoneLayoutStructureItem.getFragmentDropZoneId();
+
+			if (Validator.isNull(fragmentDropZoneId)) {
+				continue;
+			}
+
+			fragmentDropZoneLayoutStructureItem.setFragmentDropZoneId(
+				StringUtil.replace(
+					fragmentDropZoneId, oldNamespace, newNamespace));
+		}
+	}
+
 	private static JSONObject _updateLayoutDataJSONObject(
 			CommentManager commentManager, long groupId, Layout layout,
 			LayoutStructure layoutStructure, PortletRegistry portletRegistry,
@@ -479,6 +516,10 @@ public class SegmentsExperienceUtil {
 
 			fragmentStyledLayoutStructureItem.setFragmentEntryLinkId(
 				newFragmentEntryLink.getFragmentEntryLinkId());
+
+			_updateFragmentDropZoneIds(
+				fragmentStyledLayoutStructureItem, layoutStructure,
+				newNamespace, fragmentEntryLink.getNamespace());
 
 			commentManager.copyDiscussion(
 				userId, groupId, FragmentEntryLink.class.getName(),

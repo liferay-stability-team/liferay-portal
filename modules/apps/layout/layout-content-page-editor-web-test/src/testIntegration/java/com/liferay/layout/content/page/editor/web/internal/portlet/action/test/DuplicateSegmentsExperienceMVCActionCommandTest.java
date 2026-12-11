@@ -6,10 +6,19 @@
 package com.liferay.layout.content.page.editor.web.internal.portlet.action.test;
 
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
+import com.liferay.fragment.constants.FragmentConstants;
 import com.liferay.fragment.model.FragmentEntryLink;
 import com.liferay.fragment.service.FragmentEntryLinkLocalService;
+import com.liferay.layout.page.template.service.LayoutPageTemplateStructureLocalService;
+import com.liferay.layout.provider.LayoutStructureProvider;
 import com.liferay.layout.test.util.ContentLayoutTestUtil;
 import com.liferay.layout.test.util.LayoutTestUtil;
+import com.liferay.layout.util.structure.FragmentDropZoneLayoutStructureItem;
+import com.liferay.layout.util.structure.LayoutStructure;
+import com.liferay.layout.util.structure.LayoutStructureItem;
+import com.liferay.petra.function.transform.TransformUtil;
+import com.liferay.petra.string.StringBundler;
+import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.json.JSONObject;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
@@ -19,6 +28,7 @@ import com.liferay.portal.kernel.service.GroupLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.ServiceContextThreadLocal;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
+import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.portlet.MockLiferayPortletActionRequest;
 import com.liferay.portal.kernel.test.portlet.MockLiferayPortletActionResponse;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
@@ -36,6 +46,7 @@ import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.test.rule.PermissionCheckerMethodTestRule;
 import com.liferay.segments.model.SegmentsEntry;
 import com.liferay.segments.model.SegmentsExperience;
+import com.liferay.segments.service.SegmentsExperienceLocalService;
 import com.liferay.segments.service.SegmentsExperienceService;
 import com.liferay.segments.test.util.SegmentsTestUtil;
 
@@ -44,6 +55,7 @@ import jakarta.portlet.ActionResponse;
 
 import java.util.Collections;
 import java.util.Iterator;
+import java.util.List;
 
 import org.junit.After;
 import org.junit.Assert;
@@ -138,6 +150,107 @@ public class DuplicateSegmentsExperienceMVCActionCommandTest {
 			sourceFragmentEntryLink);
 	}
 
+	@Test
+	@TestInfo("LPD-120608")
+	public void testDuplicateSegmentsExperienceWithNamespaceInFragmentDropZoneId()
+		throws Exception {
+
+		long defaultSegmentsExperienceId =
+			_segmentsExperienceLocalService.fetchDefaultSegmentsExperienceId(
+				_layout.getPlid());
+
+		FragmentEntryLink sourceFragmentEntryLink =
+			_addFragmentEntryLinkWithFragmentDropZones(
+				defaultSegmentsExperienceId);
+
+		MockLiferayPortletActionRequest mockLiferayPortletActionRequest =
+			_getMockLiferayPortletActionRequest();
+
+		mockLiferayPortletActionRequest.addParameter(
+			"segmentsExperienceId",
+			String.valueOf(defaultSegmentsExperienceId));
+
+		JSONObject jsonObject = ReflectionTestUtil.invoke(
+			_mvcActionCommand, "doTransactionalCommand",
+			new Class<?>[] {ActionRequest.class, ActionResponse.class},
+			mockLiferayPortletActionRequest,
+			new MockLiferayPortletActionResponse());
+
+		JSONObject segmentsExperienceJSONObject = jsonObject.getJSONObject(
+			"segmentsExperience");
+
+		List<FragmentEntryLink> targetFragmentEntryLinks =
+			_fragmentEntryLinkLocalService.
+				getFragmentEntryLinksBySegmentsExperienceId(
+					_group.getGroupId(),
+					segmentsExperienceJSONObject.getLong(
+						"segmentsExperienceId"),
+					_layout.getPlid());
+
+		FragmentEntryLink targetFragmentEntryLink =
+			targetFragmentEntryLinks.get(0);
+
+		Assert.assertNotEquals(
+			sourceFragmentEntryLink.getNamespace(),
+			targetFragmentEntryLink.getNamespace());
+		Assert.assertEquals(
+			List.of(
+				targetFragmentEntryLink.getNamespace() + "-drop-zone",
+				"drop-zone"),
+			_getFragmentDropZoneIds(targetFragmentEntryLink));
+
+		Assert.assertEquals(
+			targetFragmentEntryLinks.toString(), 1,
+			targetFragmentEntryLinks.size());
+	}
+
+	private FragmentEntryLink _addFragmentEntryLinkWithFragmentDropZones(
+			long segmentsExperienceId)
+		throws Exception {
+
+		FragmentEntryLink fragmentEntryLink =
+			ContentLayoutTestUtil.addFragmentEntryLinkToLayout(
+				"{}", StringPool.BLANK, StringPool.BLANK, null, null,
+				StringBundler.concat(
+					"<lfr-drop-zone data-lfr-drop-zone-id=\"",
+					"${fragmentEntryLinkNamespace}-drop-zone\">",
+					"</lfr-drop-zone><lfr-drop-zone ",
+					"data-lfr-drop-zone-id=\"drop-zone\"></lfr-drop-zone>"),
+				StringPool.BLANK, _layout, null, segmentsExperienceId,
+				FragmentConstants.TYPE_COMPONENT);
+
+		LayoutStructure layoutStructure =
+			_layoutStructureProvider.getLayoutStructure(
+				_layout.getPlid(), segmentsExperienceId);
+
+		LayoutStructureItem layoutStructureItem =
+			layoutStructure.getLayoutStructureItemByFragmentEntryLinkId(
+				fragmentEntryLink.getFragmentEntryLinkId());
+
+		for (String fragmentDropZoneId :
+				new String[] {
+					fragmentEntryLink.getNamespace() + "-drop-zone", "drop-zone"
+				}) {
+
+			FragmentDropZoneLayoutStructureItem
+				fragmentDropZoneLayoutStructureItem =
+					(FragmentDropZoneLayoutStructureItem)
+						layoutStructure.addFragmentDropZoneLayoutStructureItem(
+							layoutStructureItem.getItemId(), -1);
+
+			fragmentDropZoneLayoutStructureItem.setFragmentDropZoneId(
+				fragmentDropZoneId);
+		}
+
+		_layoutPageTemplateStructureLocalService.
+			updateLayoutPageTemplateStructureData(
+				TestPropsValues.getUserId(), _group.getGroupId(),
+				_layout.getPlid(), segmentsExperienceId,
+				layoutStructure.toString());
+
+		return fragmentEntryLink;
+	}
+
 	private void _assertFragmentEntryLinks(
 			JSONObject fragmentEntryLinksJSONObject,
 			FragmentEntryLink sourceFragmentEntryLink)
@@ -175,6 +288,33 @@ public class DuplicateSegmentsExperienceMVCActionCommandTest {
 		Assert.assertEquals(
 			sourceFragmentEntryLink.getHtml(),
 			targetFragmentEntryLink.getHtml());
+	}
+
+	private List<String> _getFragmentDropZoneIds(
+			FragmentEntryLink fragmentEntryLink)
+		throws Exception {
+
+		LayoutStructure layoutStructure =
+			_layoutStructureProvider.getLayoutStructure(
+				fragmentEntryLink.getPlid(),
+				fragmentEntryLink.getSegmentsExperienceId());
+
+		LayoutStructureItem layoutStructureItem =
+			layoutStructure.getLayoutStructureItemByFragmentEntryLinkId(
+				fragmentEntryLink.getFragmentEntryLinkId());
+
+		return TransformUtil.transform(
+			layoutStructureItem.getChildrenItemIds(),
+			childrenItemId -> {
+				FragmentDropZoneLayoutStructureItem
+					fragmentDropZoneLayoutStructureItem =
+						(FragmentDropZoneLayoutStructureItem)
+							layoutStructure.getLayoutStructureItem(
+								childrenItemId);
+
+				return fragmentDropZoneLayoutStructureItem.
+					getFragmentDropZoneId();
+			});
 	}
 
 	private MockLiferayPortletActionRequest
@@ -219,10 +359,20 @@ public class DuplicateSegmentsExperienceMVCActionCommandTest {
 
 	private Layout _layout;
 
+	@Inject
+	private LayoutPageTemplateStructureLocalService
+		_layoutPageTemplateStructureLocalService;
+
+	@Inject
+	private LayoutStructureProvider _layoutStructureProvider;
+
 	@Inject(
 		filter = "mvc.command.name=/layout_content_page_editor/duplicate_segments_experience"
 	)
 	private MVCActionCommand _mvcActionCommand;
+
+	@Inject
+	private SegmentsExperienceLocalService _segmentsExperienceLocalService;
 
 	@Inject
 	private SegmentsExperienceService _segmentsExperienceService;
