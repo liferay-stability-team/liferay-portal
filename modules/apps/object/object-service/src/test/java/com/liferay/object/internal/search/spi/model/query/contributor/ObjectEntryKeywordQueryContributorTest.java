@@ -137,6 +137,7 @@ public class ObjectEntryKeywordQueryContributorTest {
 	public void testContribute() throws Exception {
 		_testContributeWithAssigneeObjectField();
 		_testContributeWithCollidingObjectFieldNames();
+		_testContributeWithDuplicateKeywords();
 		_testContributeWithEntryClassPKKeywords();
 		_testContributeWithExtension();
 		_testContributeWithLocalizedObjectEntryTitle();
@@ -384,6 +385,16 @@ public class ObjectEntryKeywordQueryContributorTest {
 			queries,
 			query -> ListUtil.isNotEmpty(
 				_getValues(Field.ENTRY_CLASS_PK, query)));
+	}
+
+	private List<String> _getEntryClassPKs(List<Query> queries) {
+		List<String> entryClassPKs = new ArrayList<>();
+
+		for (Query query : queries) {
+			entryClassPKs.addAll(_getValues(Field.ENTRY_CLASS_PK, query));
+		}
+
+		return entryClassPKs;
 	}
 
 	private List<String> _getInnerHitsNames(List<Query> queries) {
@@ -843,6 +854,43 @@ public class ObjectEntryKeywordQueryContributorTest {
 
 		Assert.assertEquals(
 			innerHitsNames.toString(), 2, uniqueInnerHitsNames.size());
+	}
+
+	private void _testContributeWithDuplicateKeywords() throws Exception {
+		ObjectDefinition objectDefinition = _mockObjectDefinition();
+
+		_mockObjectFields(objectDefinition.getObjectFieldBag());
+
+		ArgumentCaptor<Query> argumentCaptor = ArgumentCaptor.forClass(
+			Query.class);
+
+		ObjectEntryKeywordQueryContributor objectEntryKeywordQueryContributor =
+			_createObjectEntryKeywordQueryContributor(objectDefinition);
+
+		objectEntryKeywordQueryContributor.contribute(
+			"alpha 123 alpha 123", _mockBooleanQuery(argumentCaptor),
+			_mockKeywordQueryContributorHelper());
+
+		List<Query> queries = argumentCaptor.getAllValues();
+
+		Assert.assertEquals(
+			Collections.singletonList("123"), _getEntryClassPKs(queries));
+
+		Assert.assertEquals(
+			Arrays.asList("alpha*", "123*"),
+			_getObjectEntryTitleWildcardValues(queries));
+
+		queries = _contribute(
+			_mockKeywordQueryContributorHelper(), "alpha 123 alpha 123",
+			objectDefinition);
+
+		Assert.assertEquals(
+			Arrays.asList("alpha*", "123*"),
+			_getObjectEntryTitleWildcardValues(queries));
+
+		Assert.assertEquals(
+			Collections.singletonList("123"),
+			_getEntryClassPKs(_getObjectFieldQueries(queries)));
 	}
 
 	private void _testContributeWithEntryClassPKKeywords() throws Exception {
