@@ -1927,6 +1927,10 @@ public class ObjectEntryLocalServiceImpl
 			_systemObjectDefinitionManagerRegistry.
 				getSystemObjectDefinitionManager(objectDefinition.getName());
 
+		if (systemObjectDefinitionManager == null) {
+			return null;
+		}
+
 		BaseModel<?> baseModel =
 			(BaseModel<?>)systemObjectDefinitionManager.getPersistedModel(
 				primaryKey);
@@ -3393,6 +3397,10 @@ public class ObjectEntryLocalServiceImpl
 						getSystemObjectDefinitionManager(
 							objectDefinition.getName());
 
+				if (systemObjectDefinitionManager == null) {
+					continue;
+				}
+
 				try {
 					values.put(
 						objectRelationshipERCObjectFieldName,
@@ -3479,6 +3487,10 @@ public class ObjectEntryLocalServiceImpl
 					_systemObjectDefinitionManagerRegistry.
 						getSystemObjectDefinitionManager(
 							objectDefinition.getName());
+
+				if (systemObjectDefinitionManager == null) {
+					continue;
+				}
 
 				Map<Serializable, String> externalReferenceCodes =
 					systemObjectDefinitionManager.
@@ -9528,6 +9540,46 @@ public class ObjectEntryLocalServiceImpl
 		}
 	}
 
+	private void _validateRelatedSystemObjectEntry(
+			Map<String, Serializable> existingValues, ObjectField objectField,
+			ObjectRelationship objectRelationship,
+			List<ValidationError> validationErrors, Serializable value)
+		throws ObjectEntryValuesException {
+
+		long relatedPrimaryKey = GetterUtil.getLong(value);
+
+		if ((relatedPrimaryKey == 0) ||
+			((existingValues != null) &&
+			 (relatedPrimaryKey == GetterUtil.getLong(
+				 existingValues.get(objectField.getName()))))) {
+
+			return;
+		}
+
+		ObjectDefinition objectDefinition =
+			_objectDefinitionPersistence.fetchByPrimaryKey(
+				objectRelationship.getObjectDefinitionId1());
+
+		if ((objectDefinition == null) ||
+			!objectDefinition.isUnmodifiableSystemObject()) {
+
+			return;
+		}
+
+		SystemObjectDefinitionManager systemObjectDefinitionManager =
+			_systemObjectDefinitionManagerRegistry.
+				getSystemObjectDefinitionManager(objectDefinition.getName());
+
+		if (systemObjectDefinitionManager != null) {
+			return;
+		}
+
+		_handle(
+			new ObjectEntryValuesException.NoSuchRelatedObjectEntry(
+				objectField.getName()),
+			validationErrors);
+	}
+
 	private void _validateRequiredValues(
 			String defaultLanguageId, Map<String, Serializable> existingValues,
 			ObjectField objectField, boolean partialUpdate,
@@ -9821,13 +9873,17 @@ public class ObjectEntryLocalServiceImpl
 					GetterUtil.getLong(value), validationErrors);
 			}
 
-			if (existingValues == null) {
-				return;
-			}
-
 			ObjectRelationship objectRelationship =
 				_objectRelationshipPersistence.fetchByObjectFieldId2(
 					objectField.getObjectFieldId());
+
+			_validateRelatedSystemObjectEntry(
+				existingValues, objectField, objectRelationship,
+				validationErrors, value);
+
+			if (existingValues == null) {
+				return;
+			}
 
 			if (objectRelationship.isEdge() &&
 				!Objects.equals(

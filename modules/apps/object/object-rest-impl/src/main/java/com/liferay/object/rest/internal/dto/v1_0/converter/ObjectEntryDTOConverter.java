@@ -608,7 +608,8 @@ public class ObjectEntryDTOConverter
 									getSystemObjectDefinitionManager(
 										objectDefinition.getName());
 
-						if (!systemObjectDefinitionManager.
+						if ((systemObjectDefinitionManager == null) ||
+							!systemObjectDefinitionManager.
 								hasModelResourcePermission(
 									objectDefinition.getObjectDefinitionId(),
 									GuestOrUserUtil.getPermissionChecker(),
