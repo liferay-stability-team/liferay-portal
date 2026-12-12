@@ -134,6 +134,15 @@ public class UpdateArticleMVCActionCommandTest {
 
 		_processAction(mockLiferayPortletActionRequest);
 
+		Assert.assertTrue(
+			SessionMessages.contains(
+				mockLiferayPortletActionRequest.getHttpServletRequest(),
+				portletResource + "requestProcessed"));
+		Assert.assertFalse(
+			SessionMessages.contains(
+				mockLiferayPortletActionRequest,
+				portletResource + "requestProcessed"));
+
 		JournalArticle journalArticle2 =
 			_journalArticleLocalService.fetchArticleByUrlTitle(
 				_group1.getGroupId(), "title");
