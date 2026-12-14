@@ -19,7 +19,9 @@ import com.liferay.portal.kernel.model.Repository;
 import com.liferay.portal.kernel.repository.InvalidRepositoryIdException;
 import com.liferay.portal.kernel.repository.model.FileEntry;
 import com.liferay.portal.kernel.repository.model.Folder;
+import com.liferay.portal.kernel.security.auth.PrincipalException;
 import com.liferay.portal.kernel.security.permission.ActionKeys;
+import com.liferay.portal.kernel.security.permission.PermissionChecker;
 import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
 import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermissionRegistryUtil;
 import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermissionUtil;
@@ -47,8 +49,14 @@ public class RepositoryServiceImpl extends RepositoryServiceBaseImpl {
 		PortletResourcePermission portletResourcePermission =
 			DLPortletResourcePermissionUtil.getPortletResourcePermission();
 
+		PermissionChecker permissionChecker = getPermissionChecker();
+
 		portletResourcePermission.check(
-			getPermissionChecker(), groupId, ActionKeys.ADD_REPOSITORY);
+			permissionChecker, groupId, ActionKeys.ADD_REPOSITORY);
+
+		if (!permissionChecker.isCompanyAdmin()) {
+			throw new PrincipalException.MustBeCompanyAdmin(getUserId());
+		}
 
 		return repositoryLocalService.addRepository(
 			externalReferenceCode, getUserId(), groupId, classNameId,
