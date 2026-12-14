@@ -253,10 +253,12 @@ public class MenuItemProvider {
 		Folder folder, ThemeDisplay themeDisplay,
 		PortletRequest portletRequest) {
 
-		if ((folder != null) ||
+		PermissionChecker permissionChecker =
+			themeDisplay.getPermissionChecker();
+
+		if ((folder != null) || !permissionChecker.isCompanyAdmin() ||
 			!_hasPermission(
-				themeDisplay.getPermissionChecker(),
-				themeDisplay.getScopeGroupId(),
+				permissionChecker, themeDisplay.getScopeGroupId(),
 				DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
 				ActionKeys.ADD_REPOSITORY)) {
 

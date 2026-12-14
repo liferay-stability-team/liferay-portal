@@ -878,14 +878,16 @@ public class FolderActionDisplayContext {
 	private boolean _isAddRepositoryActionVisible() throws PortalException {
 		Folder folder = _getFolder();
 
-		if (folder != null) {
+		PermissionChecker permissionChecker =
+			_dlRequestHelper.getPermissionChecker();
+
+		if ((folder != null) || !permissionChecker.isCompanyAdmin()) {
 			return false;
 		}
 
 		return DLFolderPermission.contains(
-			_dlRequestHelper.getPermissionChecker(),
-			_dlRequestHelper.getScopeGroupId(), _getFolderId(),
-			ActionKeys.ADD_REPOSITORY);
+			permissionChecker, _dlRequestHelper.getScopeGroupId(),
+			_getFolderId(), ActionKeys.ADD_REPOSITORY);
 	}
 
 	private Boolean _isCopyActionVisible() throws PortalException {
