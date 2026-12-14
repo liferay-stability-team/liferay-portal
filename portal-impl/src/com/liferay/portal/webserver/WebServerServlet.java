@@ -21,12 +21,14 @@ import com.liferay.document.library.kernel.processor.VideoProcessorUtil;
 import com.liferay.document.library.kernel.service.DLAppLocalServiceUtil;
 import com.liferay.document.library.kernel.service.DLAppServiceUtil;
 import com.liferay.document.library.kernel.util.DLUtil;
+import com.liferay.petra.io.unsync.UnsyncByteArrayOutputStream;
 import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.petra.string.CharPool;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.image.ImageToolUtil;
 import com.liferay.portal.kernel.change.tracking.CTCollectionThreadLocal;
+import com.liferay.portal.kernel.exception.ImageResolutionException;
 import com.liferay.portal.kernel.exception.NoSuchUserException;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.exception.SystemException;
@@ -489,7 +491,7 @@ public class WebServerServlet extends HttpServlet {
 				inputStream = fileEntry.getContentStream();
 			}
 
-			image.setTextObj(FileUtil.getBytes(inputStream));
+			image.setTextObj(_getBytes(inputStream));
 
 			image.setType(fileEntry.getExtension());
 
@@ -1932,6 +1934,44 @@ public class WebServerServlet extends HttpServlet {
 		}
 
 		return ActionKeys.DOWNLOAD;
+	}
+
+	private byte[] _getBytes(InputStream inputStream)
+		throws ImageResolutionException, IOException {
+
+		long maxSize = PropsValues.IMAGE_TOOL_IMAGE_MAX_SIZE;
+
+		if (maxSize <= 0) {
+			return FileUtil.getBytes(inputStream);
+		}
+
+		try {
+			byte[] buffer = new byte[8192];
+			int read = 0;
+			long size = 0;
+			UnsyncByteArrayOutputStream unsyncByteArrayOutputStream =
+				new UnsyncByteArrayOutputStream();
+
+			while ((read = inputStream.read(buffer)) != -1) {
+				size += read;
+
+				if (size > maxSize) {
+					throw new ImageResolutionException(
+						StringBundler.concat(
+							"Image size exceeds the maximum size of ", maxSize,
+							" bytes"));
+				}
+
+				unsyncByteArrayOutputStream.write(buffer, 0, read);
+			}
+
+			return unsyncByteArrayOutputStream.toByteArray();
+		}
+		finally {
+			if (inputStream != null) {
+				inputStream.close();
+			}
+		}
 	}
 
 	private FileEntry _getFileEntry(
