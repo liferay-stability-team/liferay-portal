@@ -705,6 +705,14 @@ public class KBFolderLocalServiceTest {
 			kbFolder.getKbFolderId(), kbSubfolder.getKbFolderId());
 	}
 
+	@Test(expected = KBFolderParentException.class)
+	public void testMoveKBFolderToItself() throws Exception {
+		KBFolder kbFolder = addKBFolder(_kbFolder.getKbFolderId());
+
+		_kbFolderLocalService.moveKBFolder(
+			kbFolder.getKbFolderId(), kbFolder.getKbFolderId());
+	}
+
 	@Test(expected = NoSuchFolderException.class)
 	public void testMoveKBFolderToParentKBArticle() throws Exception {
 		KBFolder kbFolder = addKBFolder(_kbFolder.getKbFolderId());
@@ -757,6 +765,76 @@ public class KBFolderLocalServiceTest {
 			StringPool.BLANK, kbFolder.getDescription(),
 			ServiceContextTestUtil.getServiceContext(
 				_group, _user.getUserId()));
+	}
+
+	@Test
+	public void testUpdateKBFolderWithInvalidParentKBFolder() throws Exception {
+		KBFolder kbFolder = addKBFolder(_kbFolder.getKbFolderId());
+
+		KBFolder kbSubfolder = addKBFolder(kbFolder.getKbFolderId());
+
+		KBFolder kbSubsubfolder = addKBFolder(kbSubfolder.getKbFolderId());
+
+		_assertUpdateKBFolderFails(
+			KBFolderParentException.class, kbFolder, kbFolder.getKbFolderId());
+		_assertUpdateKBFolderFails(
+			KBFolderParentException.class, kbFolder,
+			kbSubfolder.getKbFolderId());
+		_assertUpdateKBFolderFails(
+			KBFolderParentException.class, kbFolder,
+			kbSubsubfolder.getKbFolderId());
+
+		Group group = GroupTestUtil.addGroup();
+
+		try {
+			KBFolder groupKBFolder = _kbFolderLocalService.addKBFolder(
+				null, _user.getUserId(), group.getGroupId(),
+				PortalUtil.getClassNameId(KBFolderConstants.getClassName()),
+				KBFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+				RandomTestUtil.randomString(), RandomTestUtil.randomString(),
+				ServiceContextTestUtil.getServiceContext(
+					group, _user.getUserId()));
+
+			_assertUpdateKBFolderFails(
+				NoSuchFolderException.class, kbFolder,
+				groupKBFolder.getKbFolderId());
+		}
+		finally {
+			GroupTestUtil.deleteGroup(group);
+		}
+
+		kbFolder = _kbFolderLocalService.getKBFolder(kbFolder.getKbFolderId());
+
+		Assert.assertEquals(
+			_kbFolder.getKbFolderId(), kbFolder.getParentKBFolderId());
+	}
+
+	@Test
+	public void testUpdateKBFolderWithValidParentKBFolder() throws Exception {
+		KBFolder kbFolder = addKBFolder(_kbFolder.getKbFolderId());
+		String name = RandomTestUtil.randomString();
+
+		kbFolder = _updateKBFolder(kbFolder, name, _kbFolder.getKbFolderId());
+
+		Assert.assertEquals(name, kbFolder.getName());
+		Assert.assertEquals(
+			_kbFolder.getKbFolderId(), kbFolder.getParentKBFolderId());
+
+		KBFolder parentKBFolder = addKBFolder(_kbFolder.getKbFolderId());
+
+		kbFolder = _updateKBFolder(
+			kbFolder, kbFolder.getName(), parentKBFolder.getKbFolderId());
+
+		Assert.assertEquals(
+			parentKBFolder.getKbFolderId(), kbFolder.getParentKBFolderId());
+
+		kbFolder = _updateKBFolder(
+			kbFolder, kbFolder.getName(),
+			KBFolderConstants.DEFAULT_PARENT_FOLDER_ID);
+
+		Assert.assertEquals(
+			KBFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+			kbFolder.getParentKBFolderId());
 	}
 
 	protected KBArticle addChildKBArticle(KBArticle kbArticle, String title)
@@ -827,6 +905,33 @@ public class KBFolderLocalServiceTest {
 			kbArticle.getSourceURL(), kbArticle.getDisplayDate(),
 			kbArticle.getExpirationDate(), kbArticle.getReviewDate(),
 			new String[0], new long[0],
+			ServiceContextTestUtil.getServiceContext(
+				_group, _user.getUserId()));
+	}
+
+	private void _assertUpdateKBFolderFails(
+			Class<? extends PortalException> exceptionClass, KBFolder kbFolder,
+			long parentKBFolderId)
+		throws Exception {
+
+		try {
+			_updateKBFolder(kbFolder, kbFolder.getName(), parentKBFolderId);
+
+			Assert.fail();
+		}
+		catch (PortalException portalException) {
+			Assert.assertEquals(exceptionClass, portalException.getClass());
+		}
+	}
+
+	private KBFolder _updateKBFolder(
+			KBFolder kbFolder, String name, long parentKBFolderId)
+		throws Exception {
+
+		return _kbFolderLocalService.updateKBFolder(
+			PortalUtil.getClassNameId(KBFolderConstants.getClassName()),
+			parentKBFolderId, kbFolder.getKbFolderId(), name,
+			kbFolder.getDescription(),
 			ServiceContextTestUtil.getServiceContext(
 				_group, _user.getUserId()));
 	}
