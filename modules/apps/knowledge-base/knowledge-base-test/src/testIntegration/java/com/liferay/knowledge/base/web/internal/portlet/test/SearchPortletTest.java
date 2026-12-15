@@ -73,7 +73,7 @@ public class SearchPortletTest {
 	}
 
 	@Test
-	@TestInfo("LPD-119893")
+	@TestInfo({"LPD-119841", "LPD-119893"})
 	public void testDoRender() throws Exception {
 		_user = UserTestUtil.addUser(
 			RandomTestUtil.randomString(), LocaleUtil.getDefault(),
@@ -88,14 +88,16 @@ public class SearchPortletTest {
 
 		serviceContext.setAssetTagNames(new String[] {tagName});
 
+		String title = "<img src=" + RandomTestUtil.randomString() + ">";
+
 		_kbArticleLocalService.addKBArticle(
 			null, _user.getUserId(),
 			_classNameLocalService.getClassNameId(
 				KBFolderConstants.getClassName()),
-			KBFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+			KBFolderConstants.DEFAULT_PARENT_FOLDER_ID, title,
 			RandomTestUtil.randomString(), RandomTestUtil.randomString(),
-			RandomTestUtil.randomString(), RandomTestUtil.randomString(), null,
-			StringPool.BLANK, new Date(), null, null, null, serviceContext);
+			RandomTestUtil.randomString(), null, StringPool.BLANK, new Date(),
+			null, null, null, serviceContext);
 
 		Layout layout = LayoutTestUtil.addTypePortletLayout(_group);
 
@@ -120,6 +122,8 @@ public class SearchPortletTest {
 		Assert.assertTrue(
 			body, body.contains(HtmlUtil.escape(_user.getFullName())));
 		Assert.assertFalse(body, body.contains(_user.getFirstName()));
+		Assert.assertTrue(body, body.contains(HtmlUtil.escape(title)));
+		Assert.assertFalse(body, body.contains(title));
 	}
 
 	@Inject
