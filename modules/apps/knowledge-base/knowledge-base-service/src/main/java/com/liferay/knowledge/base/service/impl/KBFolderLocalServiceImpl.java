@@ -443,6 +443,15 @@ public class KBFolderLocalServiceImpl extends KBFolderLocalServiceBaseImpl {
 
 		KBFolder kbFolder = kbFolderPersistence.findByPrimaryKey(kbFolderId);
 
+		if ((parentResourcePrimKey !=
+				KBFolderConstants.DEFAULT_PARENT_FOLDER_ID) &&
+			(parentResourcePrimKey != kbFolder.getParentKBFolderId())) {
+
+			_validateParent(
+				kbFolder,
+				kbFolderPersistence.findByPrimaryKey(parentResourcePrimKey));
+		}
+
 		if (!StringUtil.equals(name, kbFolder.getName())) {
 			_validateName(kbFolder.getGroupId(), parentResourcePrimKey, name);
 		}
@@ -659,7 +668,9 @@ public class KBFolderLocalServiceImpl extends KBFolderLocalServiceBaseImpl {
 		List<Long> ancestorKBFolderIds =
 			parentKBFolder.getAncestorKBFolderIds();
 
-		if (ancestorKBFolderIds.contains(kbFolder.getKbFolderId())) {
+		if ((kbFolder.getKbFolderId() == parentKBFolder.getKbFolderId()) ||
+			ancestorKBFolderIds.contains(kbFolder.getKbFolderId())) {
+
 			throw new KBFolderParentException(
 				String.format(
 					"Cannot move KBFolder %s inside its descendant KBFolder %s",
