@@ -510,6 +510,7 @@ public class WebServerServletTest {
 	}
 
 	@Test
+	@TestInfo("LPD-119650")
 	public void testWriteImage() throws Exception {
 		Image image1 = ImageLocalServiceUtil.createImage(0);
 
@@ -617,6 +618,95 @@ public class WebServerServletTest {
 			contentDisposition,
 			contentDisposition.startsWith(
 				HttpHeaders.CONTENT_DISPOSITION_ATTACHMENT));
+
+		Image image5 = ImageLocalServiceUtil.createImage(0);
+
+		image5.setType(ImageConstants.TYPE_GIF);
+		image5.setTextObj(TestDataConstants.TEST_BYTE_ARRAY);
+
+		mockHttpServletRequest = new MockHttpServletRequest();
+
+		mockHttpServletRequest.setParameter(
+			"fileName", RandomTestUtil.randomString() + ".html");
+
+		mockHttpServletResponse = new MockHttpServletResponse();
+
+		ReflectionTestUtil.invoke(
+			_webServerServlet, "writeImage",
+			new Class<?>[] {
+				Image.class, HttpServletRequest.class, HttpServletResponse.class
+			},
+			image5, mockHttpServletRequest, mockHttpServletResponse);
+
+		contentDisposition = mockHttpServletResponse.getHeader(
+			HttpHeaders.CONTENT_DISPOSITION);
+
+		Assert.assertTrue(
+			contentDisposition.startsWith(
+				HttpHeaders.CONTENT_DISPOSITION_ATTACHMENT));
+
+		Assert.assertEquals(
+			ContentTypes.IMAGE_GIF, mockHttpServletResponse.getContentType());
+
+		Image image6 = ImageLocalServiceUtil.createImage(0);
+
+		image6.setType(ImageConstants.TYPE_PNG);
+		image6.setTextObj(TestDataConstants.TEST_BYTE_ARRAY);
+
+		mockHttpServletRequest = new MockHttpServletRequest();
+
+		mockHttpServletRequest.setParameter(
+			"fileName", RandomTestUtil.randomString() + ".HTML");
+
+		mockHttpServletResponse = new MockHttpServletResponse();
+
+		ReflectionTestUtil.invoke(
+			_webServerServlet, "writeImage",
+			new Class<?>[] {
+				Image.class, HttpServletRequest.class, HttpServletResponse.class
+			},
+			image6, mockHttpServletRequest, mockHttpServletResponse);
+
+		contentDisposition = mockHttpServletResponse.getHeader(
+			HttpHeaders.CONTENT_DISPOSITION);
+
+		Assert.assertTrue(
+			contentDisposition.startsWith(
+				HttpHeaders.CONTENT_DISPOSITION_ATTACHMENT));
+
+		Assert.assertEquals(
+			ContentTypes.IMAGE_PNG, mockHttpServletResponse.getContentType());
+
+		Image image7 = ImageLocalServiceUtil.createImage(0);
+
+		image7.setType(ImageConstants.TYPE_PNG);
+		image7.setTextObj(TestDataConstants.TEST_BYTE_ARRAY);
+
+		mockHttpServletRequest = new MockHttpServletRequest();
+
+		String fileName = RandomTestUtil.randomString() + ".png";
+
+		mockHttpServletRequest.setParameter("fileName", fileName);
+
+		mockHttpServletResponse = new MockHttpServletResponse();
+
+		ReflectionTestUtil.invoke(
+			_webServerServlet, "writeImage",
+			new Class<?>[] {
+				Image.class, HttpServletRequest.class, HttpServletResponse.class
+			},
+			image7, mockHttpServletRequest, mockHttpServletResponse);
+
+		contentDisposition = mockHttpServletResponse.getHeader(
+			HttpHeaders.CONTENT_DISPOSITION);
+
+		Assert.assertTrue(
+			contentDisposition.startsWith(
+				HttpHeaders.CONTENT_DISPOSITION_INLINE));
+		Assert.assertTrue(contentDisposition.contains(fileName));
+
+		Assert.assertEquals(
+			ContentTypes.IMAGE_PNG, mockHttpServletResponse.getContentType());
 	}
 
 	private FileEntry _addFileEntry() throws Exception {
