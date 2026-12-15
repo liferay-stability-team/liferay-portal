@@ -11,6 +11,7 @@ import com.liferay.fragment.renderer.FragmentRenderer;
 import com.liferay.journal.constants.JournalArticleConstants;
 import com.liferay.journal.constants.JournalFolderConstants;
 import com.liferay.journal.model.JournalArticle;
+import com.liferay.journal.service.JournalArticleLocalService;
 import com.liferay.journal.test.util.JournalTestUtil;
 import com.liferay.layout.provider.LayoutStructureProvider;
 import com.liferay.layout.test.util.ContentLayoutTestUtil;
@@ -52,7 +53,7 @@ public class JournalArticleAbstractInfoItemRendererTest {
 			PermissionCheckerMethodTestRule.INSTANCE);
 
 	@Test
-	@TestInfo("LPD-119574")
+	@TestInfo({"LPD-119574", "LPD-119813"})
 	public void testRender() throws Exception {
 		_group = GroupTestUtil.addGroup();
 
@@ -66,6 +67,16 @@ public class JournalArticleAbstractInfoItemRendererTest {
 			RandomTestUtil.randomString(), LocaleUtil.getSiteDefault(), false,
 			true,
 			ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
+
+		String smallImageURL = RandomTestUtil.randomString();
+
+		journalArticle.setSmallImage(true);
+		journalArticle.setSmallImageSource(
+			JournalArticleConstants.SMALL_IMAGE_SOURCE_URL);
+		journalArticle.setSmallImageURL("\"><b>" + smallImageURL);
+
+		journalArticle = _journalArticleLocalService.updateJournalArticle(
+			journalArticle);
 
 		Layout layout = LayoutTestUtil.addTypeContentLayout(_group);
 
@@ -110,6 +121,9 @@ public class JournalArticleAbstractInfoItemRendererTest {
 
 		Assert.assertTrue(html.contains("&lt;b&gt;" + description));
 		Assert.assertFalse(html.contains("<b>" + description));
+
+		Assert.assertTrue(html.contains("&quot;&gt;&lt;b&gt;" + smallImageURL));
+		Assert.assertFalse(html.contains("<b>" + smallImageURL));
 	}
 
 	@Inject(
@@ -119,6 +133,9 @@ public class JournalArticleAbstractInfoItemRendererTest {
 
 	@DeleteAfterTestRun
 	private Group _group;
+
+	@Inject
+	private JournalArticleLocalService _journalArticleLocalService;
 
 	@Inject
 	private LayoutServiceContextHelper _layoutServiceContextHelper;
