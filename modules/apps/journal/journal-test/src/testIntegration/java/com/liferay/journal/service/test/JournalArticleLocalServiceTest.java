@@ -2523,7 +2523,18 @@ public class JournalArticleLocalServiceTest {
 		Assert.assertFalse(content.contains("Separator"));
 		Assert.assertTrue(content.contains("Text Value"));
 
-		_testGetArticleDisplayWithoutDDMTemplateWithLabel();
+		_testGetArticleDisplayWithoutDDMTemplateWithLabel(
+			"document-library", "Download &#34;$&#123;6*7}&#34;", "\"${6*7}\"",
+			DDMFormFieldTypeConstants.DOCUMENT_LIBRARY);
+		_testGetArticleDisplayWithoutDDMTemplateWithLabel(
+			"link-to-page", ">\n\t$&#123;6*7}\n</a>", "${6*7}",
+			DDMFormFieldTypeConstants.LINK_TO_LAYOUT);
+		_testGetArticleDisplayWithoutDDMTemplateWithLabel(
+			"string", "<dt class=\"text-capitalize\">$&#123;6*7}</dt>",
+			"${6*7}", DDMFormFieldTypeConstants.TEXT);
+		_testGetArticleDisplayWithoutDDMTemplateWithLabel(
+			"string", "<dt class=\"text-capitalize\">&#91;/#noparse]</dt>",
+			"[/#noparse]", DDMFormFieldTypeConstants.TEXT);
 	}
 
 	@Test
@@ -3919,18 +3930,15 @@ public class JournalArticleLocalServiceTest {
 			WorkflowConstants.STATUS_DRAFT, journalArticle2.getStatus());
 	}
 
-	private void _testGetArticleDisplayWithoutDDMTemplateWithLabel()
+	private void _testGetArticleDisplayWithoutDDMTemplateWithLabel(
+			String dataType, String expectedContent, String label, String type)
 		throws Exception {
 
-		DDMForm ddmForm = DDMStructureTestUtil.getSampleDDMForm();
+		DDMForm ddmForm = DDMFormTestUtil.createDDMForm();
 
-		List<DDMFormField> ddmFormFields = ddmForm.getDDMFormFields();
-
-		DDMFormField ddmFormField = ddmFormFields.get(0);
-
-		LocalizedValue localizedValue = ddmFormField.getLabel();
-
-		localizedValue.addString(LocaleUtil.US, "${6*7}");
+		ddmForm.addDDMFormField(
+			DDMFormTestUtil.createDDMFormField(
+				"name", label, type, dataType, false, false, false));
 
 		DDMStructure ddmStructure = DDMStructureTestUtil.addStructure(
 			_group.getGroupId(), JournalArticle.class.getName(), ddmForm);
@@ -3938,7 +3946,8 @@ public class JournalArticleLocalServiceTest {
 		JournalArticle journalArticle =
 			JournalTestUtil.addArticleWithXMLContent(
 				_group.getGroupId(),
-				DDMStructureTestUtil.getSampleStructuredContent(),
+				DDMStructureTestUtil.getSampleStructuredContent(
+					StringPool.BLANK),
 				ddmStructure.getStructureKey(), null);
 
 		JournalArticleDisplay journalArticleDisplay =
@@ -3948,8 +3957,7 @@ public class JournalArticleLocalServiceTest {
 
 		String content = journalArticleDisplay.getContent();
 
-		Assert.assertTrue(
-			content.contains("<dt class=\"text-capitalize\">${6*7}</dt>"));
+		Assert.assertTrue(content.contains(expectedContent));
 	}
 
 	private String _toJSON(FileEntry fileEntry) {
