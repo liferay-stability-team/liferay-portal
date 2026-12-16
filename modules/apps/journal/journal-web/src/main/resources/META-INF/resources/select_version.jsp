@@ -30,10 +30,10 @@ PortletURL portletURL = PortletURLBuilder.createRenderURL(
 <aui:form action="<%= portletURL %>" cssClass="container-fluid container-fluid-max-xl" method="post" name="selectVersionFm">
 	<liferay-ui:search-container
 		iteratorURL="<%= portletURL %>"
-		total="<%= JournalArticleLocalServiceUtil.getArticlesCount(groupId, articleId) %>"
+		total="<%= JournalArticleServiceUtil.getArticlesCountByArticleId(groupId, articleId) %>"
 	>
 		<liferay-ui:search-container-results
-			results="<%= JournalArticleLocalServiceUtil.getArticles(groupId, articleId, searchContainer.getStart(), searchContainer.getEnd(), ArticleVersionComparator.getInstance(false)) %>"
+			results="<%= JournalArticleServiceUtil.getArticlesByArticleId(groupId, articleId, searchContainer.getStart(), searchContainer.getEnd(), ArticleVersionComparator.getInstance(false)) %>"
 		/>
 
 		<liferay-ui:search-container-row

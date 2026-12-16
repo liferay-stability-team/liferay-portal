@@ -7,6 +7,7 @@ package com.liferay.journal.web.internal.portlet.action;
 
 import com.liferay.diff.exception.CompareVersionsException;
 import com.liferay.journal.constants.JournalPortletKeys;
+import com.liferay.journal.service.JournalArticleService;
 import com.liferay.journal.util.JournalHelper;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.portal.kernel.language.Language;
@@ -67,6 +68,11 @@ public class CompareVersionsMVCResourceCommand extends BaseMVCResourceCommand {
 		StringBundler sb = new StringBundler(3);
 
 		try {
+			_journalArticleService.getArticle(
+				groupId, articleId, sourceVersion);
+			_journalArticleService.getArticle(
+				groupId, articleId, targetVersion);
+
 			sb.append("<div class=\"taglib-diff-html\">");
 			sb.append(
 				_journalHelper.diffHtml(
@@ -107,6 +113,9 @@ public class CompareVersionsMVCResourceCommand extends BaseMVCResourceCommand {
 
 	private static final Log _log = LogFactoryUtil.getLog(
 		CompareVersionsMVCResourceCommand.class);
+
+	@Reference
+	private JournalArticleService _journalArticleService;
 
 	@Reference
 	private JournalHelper _journalHelper;
