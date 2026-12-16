@@ -12,6 +12,7 @@ import PropTypes from 'prop-types';
 import React, {useEffect, useRef, useState} from 'react';
 
 const FileNamePicker = ({
+	clearFileNameOnRemove,
 	maxFileSize: initialMaxFileSize,
 	maxMimeTypeSize,
 	namespace,
@@ -69,6 +70,20 @@ const FileNamePicker = ({
 		}
 	};
 
+	const onRemove = () => {
+		if (clearFileNameOnRemove) {
+			const fileNameInput = document.getElementById(
+				`${namespace}fileName`
+			);
+
+			if (fileNameInput?.value === fileName) {
+				fileNameInput.value = '';
+			}
+		}
+
+		setInputValue('');
+	};
+
 	return (
 		<ClayForm.Group
 			className={classNames({
@@ -97,7 +112,7 @@ const FileNamePicker = ({
 						borderless
 						displayType="secondary"
 						monospaced
-						onClick={() => setInputValue('')}
+						onClick={onRemove}
 						symbol="times-circle-full"
 					/>
 				</>
@@ -128,6 +143,7 @@ const FileNamePicker = ({
 };
 
 FileNamePicker.propTypes = {
+	clearFileNameOnRemove: PropTypes.bool,
 	maxFileSize: PropTypes.oneOfType([PropTypes.number, PropTypes.string])
 		.isRequired,
 	maxMimeTypeSize: PropTypes.objectOf(
