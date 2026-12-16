@@ -761,6 +761,11 @@ public class JournalArticleLocalServiceImpl
 			expirationDate, smallImage, smallImageURL, smallImageFile,
 			smallImageBytes, serviceContext);
 
+		validateReferences(
+			groupId, 0L, ddmStructure.getStructureId(), ddmTemplateKey,
+			smallImage, smallImageURL, smallImageBytes, smallImageId,
+			smallImageSource, content);
+
 		serviceContext.setAttribute("articleId", articleId);
 
 		long id = counterLocalService.increment();
@@ -4766,6 +4771,11 @@ public class JournalArticleLocalServiceImpl
 			content, article.getDDMStructureId(), ddmTemplateKey, displayDate,
 			expirationDate, smallImage, smallImageURL, smallImageFile,
 			smallImageBytes, serviceContext);
+
+		validateReferences(
+			groupId, 0L, article.getDDMStructureId(), ddmTemplateKey,
+			smallImage, smallImageURL, smallImageBytes, smallImageId,
+			smallImageSource, content);
 
 		_updateArticleLocalizedFields(
 			article.getCompanyId(), article.getId(), titleMap, descriptionMap);
