@@ -5,6 +5,7 @@
 
 package com.liferay.journal.service.impl;
 
+import com.liferay.document.library.kernel.model.DLFileEntry;
 import com.liferay.dynamic.data.mapping.model.DDMStructure;
 import com.liferay.dynamic.data.mapping.service.DDMStructureService;
 import com.liferay.journal.constants.JournalArticleConstants;
@@ -260,6 +261,14 @@ public class JournalArticleServiceImpl extends JournalArticleServiceBaseImpl {
 
 		_ddmStructureModelResourcePermission.check(
 			getPermissionChecker(), ddmStructure, ActionKeys.UPDATE);
+
+		if (smallImageSource ==
+				JournalArticleConstants.
+					SMALL_IMAGE_SOURCE_DOCUMENTS_AND_MEDIA) {
+
+			_dlFileEntryModelResourcePermission.check(
+				getPermissionChecker(), smallImageId, ActionKeys.VIEW);
+		}
 
 		_checkClassNameIdAndClassPK(classNameId, classPK, ddmStructureId);
 
@@ -2286,6 +2295,14 @@ public class JournalArticleServiceImpl extends JournalArticleServiceBaseImpl {
 		_ddmStructureModelResourcePermission.check(
 			getPermissionChecker(), ddmStructure, ActionKeys.UPDATE);
 
+		if (smallImageSource ==
+				JournalArticleConstants.
+					SMALL_IMAGE_SOURCE_DOCUMENTS_AND_MEDIA) {
+
+			_dlFileEntryModelResourcePermission.check(
+				getPermissionChecker(), smallImageId, ActionKeys.VIEW);
+		}
+
 		_checkClassNameIdAndClassPK(
 			journalArticle.getClassNameId(), journalArticle.getClassPK(),
 			journalArticle.getDDMStructureId());
@@ -2454,6 +2471,12 @@ public class JournalArticleServiceImpl extends JournalArticleServiceBaseImpl {
 
 	@Reference
 	private DDMStructureService _ddmStructureService;
+
+	@Reference(
+		target = "(model.class.name=com.liferay.document.library.kernel.model.DLFileEntry)"
+	)
+	private ModelResourcePermission<DLFileEntry>
+		_dlFileEntryModelResourcePermission;
 
 	@Reference(
 		target = "(model.class.name=com.liferay.journal.model.JournalArticle)"
