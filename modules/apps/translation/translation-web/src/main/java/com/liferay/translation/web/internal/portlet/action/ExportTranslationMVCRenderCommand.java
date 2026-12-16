@@ -10,9 +10,15 @@ import com.liferay.info.item.ClassPKInfoItemIdentifier;
 import com.liferay.info.item.InfoItemServiceRegistry;
 import com.liferay.info.item.provider.InfoItemFieldValuesProvider;
 import com.liferay.info.item.provider.InfoItemObjectProvider;
+import com.liferay.info.item.provider.InfoItemPermissionProvider;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.language.Language;
 import com.liferay.portal.kernel.portlet.bridges.mvc.MVCRenderCommand;
+import com.liferay.portal.kernel.security.auth.PrincipalException;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
+import com.liferay.portal.kernel.security.permission.PermissionChecker;
+import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
+import com.liferay.portal.kernel.servlet.SessionErrors;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
 import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.util.WebKeys;
@@ -78,6 +84,11 @@ public class ExportTranslationMVCRenderCommand implements MVCRenderCommand {
 
 			return "/export_translation.jsp";
 		}
+		catch (PrincipalException principalException) {
+			SessionErrors.add(renderRequest, principalException.getClass());
+
+			return "/error.jsp";
+		}
 		catch (PortalException portalException) {
 			throw new PortletException(portalException);
 		}
@@ -95,12 +106,31 @@ public class ExportTranslationMVCRenderCommand implements MVCRenderCommand {
 
 		long[] classPKs = translationRequestHelper.getModelClassPKs();
 
+		InfoItemPermissionProvider infoItemPermissionProvider =
+			_infoItemServiceRegistry.getFirstInfoItemService(
+				InfoItemPermissionProvider.class,
+				translationRequestHelper.getModelClassName());
+
 		List<Object> models = new ArrayList<>(classPKs.length);
 
+		PermissionChecker permissionChecker =
+			PermissionThreadLocal.getPermissionChecker();
+
 		for (long classPK : classPKs) {
-			models.add(
-				infoItemObjectProvider.getInfoItem(
-					new ClassPKInfoItemIdentifier(classPK)));
+			Object model = infoItemObjectProvider.getInfoItem(
+				new ClassPKInfoItemIdentifier(classPK));
+
+			if ((infoItemPermissionProvider != null) &&
+				!infoItemPermissionProvider.hasPermission(
+					permissionChecker, model, ActionKeys.VIEW)) {
+
+				throw new PrincipalException.MustHavePermission(
+					permissionChecker,
+					translationRequestHelper.getModelClassName(), classPK,
+					ActionKeys.VIEW);
+			}
+
+			models.add(model);
 		}
 
 		return models;
