@@ -16,7 +16,10 @@ import com.liferay.info.item.InfoItemServiceRegistry;
 import com.liferay.info.item.provider.InfoItemFieldValuesProvider;
 import com.liferay.info.item.provider.InfoItemObjectProvider;
 import com.liferay.info.localized.InfoLocalizedValue;
+import com.liferay.petra.function.UnsafeSupplier;
 import com.liferay.petra.io.StreamUtil;
+import com.liferay.petra.io.unsync.UnsyncByteArrayInputStream;
+import com.liferay.petra.io.unsync.UnsyncByteArrayOutputStream;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.exception.PortalException;
@@ -25,6 +28,7 @@ import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.service.ServiceContext;
+import com.liferay.portal.kernel.upload.configuration.UploadServletRequestConfigurationProviderUtil;
 import com.liferay.portal.kernel.util.ContentTypes;
 import com.liferay.portal.kernel.util.FileUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
@@ -46,7 +50,6 @@ import com.liferay.translation.service.TranslationEntryService;
 import com.liferay.translation.snapshot.TranslationSnapshot;
 import com.liferay.translation.snapshot.TranslationSnapshotProvider;
 
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -58,6 +61,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 
 import org.osgi.service.component.annotations.Component;
@@ -199,24 +203,21 @@ public class TranslationManagerImpl implements TranslationManager {
 								_MAX_ZIP_ENTRIES_COUNT + " entries");
 					}
 
+					AtomicLong atomicLong = new AtomicLong(
+						UploadServletRequestConfigurationProviderUtil.
+							getMaxSize());
+
 					for (String entry : entries) {
 						try (InputStream inputStream2 =
 								zipReader.getEntryAsInputStream(entry)) {
-
-							byte[] bytes = inputStream2.readNBytes(
-								_MAX_ZIP_ENTRY_SIZE + 1);
-
-							if (bytes.length > _MAX_ZIP_ENTRY_SIZE) {
-								throw new XLIFFFileException.MustBeValid(
-									"The ZIP entry " + entry + " is too large");
-							}
 
 							_processXLIFFInputStream(
 								groupId, className, classPK,
 								translation.getFileName(), entry,
 								successMessages, failureMessages,
-								new ByteArrayInputStream(bytes), locale,
-								serviceContext);
+								() -> _getZipEntryInputStream(
+									atomicLong, entry, inputStream2),
+								locale, serviceContext);
 						}
 					}
 				}
@@ -227,7 +228,7 @@ public class TranslationManagerImpl implements TranslationManager {
 				_processXLIFFInputStream(
 					groupId, className, classPK, StringPool.BLANK,
 					translation.getFileName(), successMessages, failureMessages,
-					inputStream, locale, serviceContext);
+					() -> inputStream, locale, serviceContext);
 			}
 		}
 	}
@@ -419,6 +420,39 @@ public class TranslationManagerImpl implements TranslationManager {
 			LocaleUtil.fromLanguageId(targetLanguageId));
 	}
 
+	private InputStream _getZipEntryInputStream(
+			AtomicLong atomicLong, String entry, InputStream inputStream)
+		throws IOException, XLIFFFileException {
+
+		long maxSize = Math.min(_MAX_ZIP_ENTRY_SIZE, atomicLong.get());
+
+		if (maxSize <= 0) {
+			throw new XLIFFFileException.MustBeValid(
+				"The ZIP file is too large to process entry \"" + entry + "\"");
+		}
+
+		UnsyncByteArrayOutputStream unsyncByteArrayOutputStream =
+			new UnsyncByteArrayOutputStream();
+
+		try {
+			StreamUtil.transfer(
+				inputStream, unsyncByteArrayOutputStream,
+				StreamUtil.BUFFER_SIZE, false, maxSize + 1);
+		}
+		finally {
+			atomicLong.addAndGet(-unsyncByteArrayOutputStream.size());
+		}
+
+		if (unsyncByteArrayOutputStream.size() > maxSize) {
+			throw new XLIFFFileException.MustBeValid(
+				"The ZIP entry \"" + entry + "\" is too large");
+		}
+
+		return new UnsyncByteArrayInputStream(
+			unsyncByteArrayOutputStream.unsafeGetByteArray(), 0,
+			unsyncByteArrayOutputStream.size());
+	}
+
 	private void _importXLIFFInputStream(
 			long groupId, String className, long classPK,
 			InputStream inputStream, ServiceContext serviceContext)
@@ -456,17 +490,19 @@ public class TranslationManagerImpl implements TranslationManager {
 	private void _processXLIFFInputStream(
 			long groupId, String className, long classPK, String container,
 			String fileName, List<String> successMessages,
-			List<Map<String, String>> failureMessages, InputStream inputStream,
+			List<Map<String, String>> failureMessages,
+			UnsafeSupplier<InputStream, Exception> inputStreamUnsafeSupplier,
 			Locale locale, ServiceContext serviceContext)
 		throws IOException, PortalException {
 
 		try {
 			_importXLIFFInputStream(
-				groupId, className, classPK, inputStream, serviceContext);
+				groupId, className, classPK, inputStreamUnsafeSupplier.get(),
+				serviceContext);
 
 			successMessages.add(fileName);
 		}
-		catch (XLIFFFileException xliffFileException) {
+		catch (IOException | XLIFFFileException exception) {
 			failureMessages.add(
 				HashMapBuilder.put(
 					"container", container
@@ -475,7 +511,7 @@ public class TranslationManagerImpl implements TranslationManager {
 					() -> {
 						Function<String, String> exceptionMessageFunction =
 							_exceptionMessageFunctions.getOrDefault(
-								xliffFileException.getClass(),
+								exception.getClass(),
 								key -> "the-xliff-file-is-invalid");
 
 						return _language.get(
@@ -498,7 +534,7 @@ public class TranslationManagerImpl implements TranslationManager {
 		}
 	}
 
-	private static final int _MAX_ZIP_ENTRIES_COUNT = 1000;
+	private static final int _MAX_ZIP_ENTRIES_COUNT = 10000;
 
 	private static final int _MAX_ZIP_ENTRY_SIZE = 10 * 1024 * 1024;
 
