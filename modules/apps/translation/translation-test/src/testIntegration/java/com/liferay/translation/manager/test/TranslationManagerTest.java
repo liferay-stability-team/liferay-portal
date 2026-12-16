@@ -17,6 +17,8 @@ import com.liferay.object.model.ObjectDefinition;
 import com.liferay.object.model.ObjectEntry;
 import com.liferay.object.service.ObjectEntryLocalService;
 import com.liferay.object.test.util.ObjectDefinitionTestUtil;
+import com.liferay.petra.function.transform.TransformUtil;
+import com.liferay.portal.configuration.test.util.ConfigurationTemporarySwapper;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.ServiceContextThreadLocal;
@@ -28,7 +30,9 @@ import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.util.ContentTypes;
+import com.liferay.portal.kernel.util.FileUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
+import com.liferay.portal.kernel.util.HashMapDictionaryBuilder;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.util.SystemProperties;
@@ -49,6 +53,7 @@ import java.io.InputStream;
 import java.io.Serializable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.LinkedList;
@@ -316,7 +321,46 @@ public class TranslationManagerTest {
 		_testProcessXLIFFTranslationSuccessWithZipFile(xliffZipFile);
 
 		_testProcessXLIFFTranslationTempFiles(xliffFile);
+		_testProcessXLIFFTranslationWithInvalidEntries(xliffFile);
+		_testProcessXLIFFTranslationWithTooLargeZipFile(xliffFile);
 		_testProcessXLIFFTranslationWithTooManyEntries(xliffFile);
+	}
+
+	private void _addZipEntry(
+			byte[] bytes, String name, ZipOutputStream zipOutputStream)
+		throws Exception {
+
+		zipOutputStream.putNextEntry(new ZipEntry(name));
+
+		zipOutputStream.write(bytes);
+
+		zipOutputStream.closeEntry();
+	}
+
+	private void _assertProcessXLIFFTranslation(
+			byte[] bytes, List<String> expectedFailureFileNames,
+			List<String> expectedSuccessFileNames)
+		throws Exception {
+
+		List<Map<String, String>> failureMessages = new LinkedList<>();
+		List<String> successMessages = new ArrayList<>();
+
+		_translationManager.processXLIFFTranslation(
+			_group.getGroupId(), JournalArticle.class.getName(),
+			_journalArticle.getResourcePrimKey(),
+			new Translation(
+				() -> ContentTypes.APPLICATION_ZIP,
+				RandomTestUtil.randomString() + ".zip",
+				() -> new ByteArrayInputStream(bytes)),
+			successMessages, failureMessages, LocaleUtil.US,
+			ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
+
+		Assert.assertEquals(
+			expectedFailureFileNames,
+			TransformUtil.transform(
+				failureMessages,
+				failureMessage -> failureMessage.get("fileName")));
+		Assert.assertEquals(expectedSuccessFileNames, successMessages);
 	}
 
 	private void _assertProcessXLIFFTranslationFailure(
@@ -580,6 +624,71 @@ public class TranslationManagerTest {
 		Assert.assertEquals(fileNames.length, tempDirectory.list().length);
 	}
 
+	private void _testProcessXLIFFTranslationWithInvalidEntries(File xliffFile)
+		throws Exception {
+
+		ByteArrayOutputStream byteArrayOutputStream =
+			new ByteArrayOutputStream();
+
+		try (ZipOutputStream zipOutputStream = new ZipOutputStream(
+				byteArrayOutputStream)) {
+
+			String xliff = FileUtil.read(xliffFile);
+
+			_addZipEntry(xliff.getBytes(), "1.xlf", zipOutputStream);
+
+			String largeXLIFF = xliff + " ".repeat(10 * 1024 * 1024);
+
+			_addZipEntry(largeXLIFF.getBytes(), "2.xlf", zipOutputStream);
+
+			_addZipEntry(xliff.getBytes(), "3.xlf", zipOutputStream);
+		}
+
+		byte[] bytes = byteArrayOutputStream.toByteArray();
+
+		// The compressed data of the first entry starts after its 30 byte
+		// header and its name
+
+		bytes[35] = (byte)0xFF;
+
+		_assertProcessXLIFFTranslation(
+			bytes, Arrays.asList("1.xlf", "2.xlf"),
+			Collections.singletonList("3.xlf"));
+	}
+
+	private void _testProcessXLIFFTranslationWithTooLargeZipFile(File xliffFile)
+		throws Exception {
+
+		ByteArrayOutputStream byteArrayOutputStream =
+			new ByteArrayOutputStream();
+
+		try (ZipOutputStream zipOutputStream = new ZipOutputStream(
+				byteArrayOutputStream)) {
+
+			String xliff = FileUtil.read(xliffFile) + " ".repeat(60 * 1024);
+
+			_addZipEntry(xliff.getBytes(), "1.xlf", zipOutputStream);
+			_addZipEntry(xliff.getBytes(), "2.xlf", zipOutputStream);
+
+			_addZipEntry(
+				FileUtil.getBytes(xliffFile), "3.xlf", zipOutputStream);
+		}
+
+		try (ConfigurationTemporarySwapper configurationTemporarySwapper =
+				new ConfigurationTemporarySwapper(
+					"com.liferay.portal.upload.internal.configuration." +
+						"UploadServletRequestConfiguration",
+					HashMapDictionaryBuilder.<String, Object>put(
+						"maxSize", 102400L
+					).build())) {
+
+			_assertProcessXLIFFTranslation(
+				byteArrayOutputStream.toByteArray(),
+				Arrays.asList("2.xlf", "3.xlf"),
+				Collections.singletonList("1.xlf"));
+		}
+	}
+
 	private void _testProcessXLIFFTranslationWithTooManyEntries(File xliffFile)
 		throws Exception {
 
@@ -589,7 +698,7 @@ public class TranslationManagerTest {
 		try (ZipOutputStream zipOutputStream = new ZipOutputStream(
 				byteArrayOutputStream)) {
 
-			for (int i = 0; i < 1001; i++) {
+			for (int i = 0; i < 10001; i++) {
 				zipOutputStream.putNextEntry(new ZipEntry(i + ".xlf"));
 
 				zipOutputStream.closeEntry();
