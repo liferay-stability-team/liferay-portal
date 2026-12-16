@@ -101,6 +101,23 @@ public class KBFolderLocalServiceTest {
 	}
 
 	@Test
+	public void testAddKBFolderWithParentKBFolderInDifferentGroup()
+		throws Exception {
+
+		_otherGroup = GroupTestUtil.addGroup();
+
+		Assert.assertThrows(
+			NoSuchFolderException.class,
+			() -> _kbFolderLocalService.addKBFolder(
+				null, _user.getUserId(), _otherGroup.getGroupId(),
+				PortalUtil.getClassNameId(KBFolderConstants.getClassName()),
+				_kbFolder.getKbFolderId(), RandomTestUtil.randomString(),
+				RandomTestUtil.randomString(),
+				ServiceContextTestUtil.getServiceContext(
+					_otherGroup, _user.getUserId())));
+	}
+
+	@Test
 	public void testAddKBFolderWithoutExternalReferenceCode() throws Exception {
 		KBFolder kbFolder1 = _kbFolderLocalService.addKBFolder(
 			null, _user.getUserId(), _group.getGroupId(),
@@ -759,6 +776,30 @@ public class KBFolderLocalServiceTest {
 				_group, _user.getUserId()));
 	}
 
+	@Test
+	public void testUpdateKBFolderWithParentKBFolderInDifferentGroup()
+		throws Exception {
+
+		_otherGroup = GroupTestUtil.addGroup();
+
+		KBFolder kbFolder = _kbFolderLocalService.addKBFolder(
+			null, _user.getUserId(), _otherGroup.getGroupId(),
+			PortalUtil.getClassNameId(KBFolderConstants.getClassName()),
+			KBFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+			RandomTestUtil.randomString(), RandomTestUtil.randomString(),
+			ServiceContextTestUtil.getServiceContext(
+				_otherGroup, _user.getUserId()));
+
+		Assert.assertThrows(
+			NoSuchFolderException.class,
+			() -> _kbFolderLocalService.updateKBFolder(
+				PortalUtil.getClassNameId(KBFolderConstants.getClassName()),
+				_kbFolder.getKbFolderId(), kbFolder.getKbFolderId(),
+				RandomTestUtil.randomString(), RandomTestUtil.randomString(),
+				ServiceContextTestUtil.getServiceContext(
+					_otherGroup, _user.getUserId())));
+	}
+
 	protected KBArticle addChildKBArticle(KBArticle kbArticle, String title)
 		throws Exception {
 
@@ -841,6 +882,9 @@ public class KBFolderLocalServiceTest {
 
 	@Inject
 	private KBFolderLocalService _kbFolderLocalService;
+
+	@DeleteAfterTestRun
+	private Group _otherGroup;
 
 	private User _user;
 
