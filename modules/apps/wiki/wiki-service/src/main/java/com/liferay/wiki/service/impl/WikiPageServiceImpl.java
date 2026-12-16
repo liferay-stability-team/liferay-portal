@@ -5,6 +5,7 @@
 
 package com.liferay.wiki.service.impl;
 
+import com.liferay.petra.string.CharPool;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.aop.AopService;
@@ -800,6 +801,19 @@ public class WikiPageServiceImpl extends WikiPageServiceBaseImpl {
 
 		_wikiNodeModelResourcePermission.check(
 			getPermissionChecker(), nodeId, ActionKeys.ADD_PAGE);
+
+		WikiPage newTitlePage = wikiPagePersistence.fetchByN_T_H_First(
+			nodeId,
+			StringUtil.replace(
+				newTitle, CharPool.NO_BREAK_SPACE, CharPool.SPACE),
+			true, null);
+
+		if (newTitlePage != null) {
+			_wikiPageModelResourcePermission.check(
+				getPermissionChecker(), newTitlePage, ActionKeys.DELETE);
+
+			_checkPermission(newTitlePage);
+		}
 
 		wikiPageLocalService.renamePage(
 			getUserId(), nodeId, title, newTitle, serviceContext);

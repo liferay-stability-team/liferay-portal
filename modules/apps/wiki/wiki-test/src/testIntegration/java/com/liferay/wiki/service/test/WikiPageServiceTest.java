@@ -217,6 +217,57 @@ public class WikiPageServiceTest {
 	}
 
 	@Test
+	@TestInfo("LPD-121488")
+	public void testRenamePage() throws Exception {
+		_user = UserTestUtil.addUser();
+
+		_userLocalService.addGroupUser(_group.getGroupId(), _user);
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext(_group.getGroupId());
+
+		WikiPage page = WikiTestUtil.addPage(
+			_user.getUserId(), _node.getNodeId(), RandomTestUtil.randomString(),
+			RandomTestUtil.randomString(), true, serviceContext);
+
+		WikiPage newTitlePage = WikiTestUtil.addPage(
+			TestPropsValues.getUserId(), _node.getNodeId(),
+			RandomTestUtil.randomString(), RandomTestUtil.randomString(), true,
+			serviceContext);
+
+		PrincipalException.MustHavePermission mustHavePermission =
+			Assert.assertThrows(
+				PrincipalException.MustHavePermission.class,
+				() -> _renamePage(newTitlePage.getTitle(), page));
+
+		Assert.assertArrayEquals(
+			new String[] {ActionKeys.DELETE}, mustHavePermission.actionId);
+		Assert.assertEquals(
+			newTitlePage.getResourcePrimKey(), mustHavePermission.resourceId);
+		Assert.assertEquals(
+			WikiPage.class.getName(), mustHavePermission.resourceName);
+
+		Assert.assertNotNull(
+			_wikiPageLocalService.fetchPage(
+				_node.getNodeId(), newTitlePage.getTitle()));
+		Assert.assertNotNull(
+			_wikiPageLocalService.fetchPage(
+				_node.getNodeId(), page.getTitle()));
+
+		WikiPage ownNewTitlePage = WikiTestUtil.addPage(
+			_user.getUserId(), _node.getNodeId(), RandomTestUtil.randomString(),
+			RandomTestUtil.randomString(), true, serviceContext);
+
+		_renamePage(ownNewTitlePage.getTitle(), page);
+
+		WikiPage renamedPage = _wikiPageLocalService.getPage(
+			_node.getNodeId(), ownNewTitlePage.getTitle());
+
+		Assert.assertEquals(
+			page.getResourcePrimKey(), renamedPage.getResourcePrimKey());
+	}
+
+	@Test
 	@TestInfo("LPD-116205")
 	public void testUpdatePage() throws Exception {
 		WikiPage page = WikiTestUtil.addPage(
@@ -298,6 +349,16 @@ public class WikiPageServiceTest {
 			RSSUtil.DISPLAY_STYLE_FULL_CONTENT, RandomTestUtil.randomString(),
 			RandomTestUtil.randomString(), StringPool.BLANK,
 			LocaleUtil.getDefault());
+	}
+
+	private void _renamePage(String newTitle, WikiPage page) throws Exception {
+		try (ContextUserReplace contextUserReplace = new ContextUserReplace(
+				_user, PermissionCheckerFactoryUtil.create(_user))) {
+
+			_wikiPageService.renamePage(
+				page.getNodeId(), page.getTitle(), newTitle,
+				ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
+		}
 	}
 
 	private WikiPage _updatePage(String title) throws Exception {
