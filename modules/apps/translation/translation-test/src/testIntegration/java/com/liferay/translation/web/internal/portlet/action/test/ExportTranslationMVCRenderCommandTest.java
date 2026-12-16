@@ -14,14 +14,22 @@ import com.liferay.journal.service.JournalArticleLocalService;
 import com.liferay.journal.test.util.JournalTestUtil;
 import com.liferay.layout.test.util.LayoutTestUtil;
 import com.liferay.petra.string.StringPool;
+import com.liferay.portal.kernel.language.Language;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
+import com.liferay.portal.kernel.model.ResourceConstants;
+import com.liferay.portal.kernel.model.Role;
+import com.liferay.portal.kernel.model.RoleConstants;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.portlet.LiferayWindowState;
 import com.liferay.portal.kernel.portlet.PortletURLFactory;
 import com.liferay.portal.kernel.portlet.bridges.mvc.MVCRenderCommand;
 import com.liferay.portal.kernel.portlet.url.builder.PortletURLBuilder;
+import com.liferay.portal.kernel.security.auth.PrincipalException;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
+import com.liferay.portal.kernel.service.CompanyLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
+import com.liferay.portal.kernel.service.UserLocalService;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
 import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
@@ -29,8 +37,10 @@ import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.rule.Sync;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
+import com.liferay.portal.kernel.test.util.RoleTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
+import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.util.Base64;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.HtmlUtil;
@@ -129,6 +139,8 @@ public class ExportTranslationMVCRenderCommandTest {
 
 			Assert.assertTrue(journalArticles.contains(journalArticle));
 		}
+
+		_testGetModelsWithoutView();
 	}
 
 	@Test
@@ -155,44 +167,9 @@ public class ExportTranslationMVCRenderCommandTest {
 			true, new UnicodeProperties(true),
 			ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
 
-		Layout portletLayout = LayoutTestUtil.addTypePortletLayout(_group);
-
-		LayoutTestUtil.addPortletToLayout(
-			TestPropsValues.getUserId(), portletLayout,
-			TranslationPortletKeys.TRANSLATION, "column-1", null);
-
-		PortletContainerTestUtil.Response response =
-			PortletContainerTestUtil.request(
-				PortletURLBuilder.create(
-					_portletURLFactory.create(
-						PortletContainerTestUtil.getHttpServletRequest(
-							_group, portletLayout),
-						TranslationPortletKeys.TRANSLATION,
-						portletLayout.getPlid(), PortletRequest.RENDER_PHASE)
-				).setMVCRenderCommandName(
-					"/translation/export_translation"
-				).setParameter(
-					"classNameId", _portal.getClassNameId(Layout.class)
-				).setParameter(
-					"classPK", contentLayout.getPlid()
-				).setParameter(
-					"groupId", _group.getGroupId()
-				).setWindowState(
-					LiferayWindowState.EXCLUSIVE
-				).buildString(),
-				HashMapBuilder.put(
-					"Authorization",
-					() -> {
-						User user = TestPropsValues.getUser();
-
-						String credentials =
-							user.getEmailAddress() + ":" +
-								TestPropsValues.USER_PASSWORD;
-
-						return Arrays.asList(
-							"Basic " + Base64.encode(credentials.getBytes()));
-					}
-				).build());
+		PortletContainerTestUtil.Response response = _request(
+			_portal.getClassNameId(Layout.class), contentLayout.getPlid(),
+			TestPropsValues.getUser());
 
 		String body = response.getBody();
 
@@ -277,6 +254,115 @@ public class ExportTranslationMVCRenderCommandTest {
 			_segmentsExperienceLocalService);
 	}
 
+	private PortletContainerTestUtil.Response _request(
+			long classNameId, long classPK, User user)
+		throws Exception {
+
+		Layout layout = LayoutTestUtil.addTypePortletLayout(_group);
+
+		LayoutTestUtil.addPortletToLayout(
+			TestPropsValues.getUserId(), layout,
+			TranslationPortletKeys.TRANSLATION, "column-1", null);
+
+		return PortletContainerTestUtil.request(
+			PortletURLBuilder.create(
+				_portletURLFactory.create(
+					PortletContainerTestUtil.getHttpServletRequest(
+						_group, layout),
+					TranslationPortletKeys.TRANSLATION, layout.getPlid(),
+					PortletRequest.RENDER_PHASE)
+			).setMVCRenderCommandName(
+				"/translation/export_translation"
+			).setParameter(
+				"classNameId", classNameId
+			).setParameter(
+				"classPK", classPK
+			).setParameter(
+				"groupId", _group.getGroupId()
+			).setWindowState(
+				LiferayWindowState.EXCLUSIVE
+			).buildString(),
+			HashMapBuilder.put(
+				"Authorization",
+				() -> {
+					String credentials =
+						user.getEmailAddress() + ":" +
+							TestPropsValues.USER_PASSWORD;
+
+					return Arrays.asList(
+						"Basic " + Base64.encode(credentials.getBytes()));
+				}
+			).build());
+	}
+
+	private void _testGetModelsWithoutView() throws Exception {
+		Bundle bundle = FrameworkUtil.getBundle(_mvcRenderCommand.getClass());
+
+		Class<?> clazz = bundle.loadClass(
+			"com.liferay.translation.web.internal.helper." +
+				"TranslationRequestHelper");
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext(_group.getGroupId());
+
+		serviceContext.setAddGroupPermissions(false);
+		serviceContext.setAddGuestPermissions(false);
+
+		JournalArticle journalArticle = JournalTestUtil.addArticle(
+			_group.getGroupId(),
+			JournalFolderConstants.DEFAULT_PARENT_FOLDER_ID, serviceContext);
+
+		Object translationRequestHelper = _getTranslationRequestHelper(
+			clazz, journalArticle.getArticleId());
+
+		_user = UserTestUtil.addUser(
+			_companyLocalService.getCompany(_group.getCompanyId()),
+			TestPropsValues.USER_PASSWORD);
+
+		PortletContainerTestUtil.Response response = _request(
+			_portal.getClassNameId(JournalArticle.class),
+			journalArticle.getResourcePrimKey(), _user);
+
+		String body = response.getBody();
+
+		Assert.assertFalse(body.contains(journalArticle.getTitle()));
+		Assert.assertTrue(
+			body.contains(
+				_language.get(
+					_user.getLocale(),
+					"you-do-not-have-the-required-permissions")));
+
+		UserTestUtil.setUser(_user);
+
+		PrincipalException.MustHavePermission principalException =
+			Assert.assertThrows(
+				PrincipalException.MustHavePermission.class,
+				() -> ReflectionTestUtil.invoke(
+					_mvcRenderCommand, "_getModels", new Class<?>[] {clazz},
+					translationRequestHelper));
+
+		Assert.assertArrayEquals(
+			new String[] {ActionKeys.VIEW}, principalException.actionId);
+
+		_role = RoleTestUtil.addRole(
+			RandomTestUtil.randomString(), RoleConstants.TYPE_REGULAR,
+			JournalArticle.class.getName(), ResourceConstants.SCOPE_COMPANY,
+			String.valueOf(_user.getCompanyId()), ActionKeys.VIEW);
+
+		_userLocalService.addRoleUser(_role.getRoleId(), _user);
+
+		UserTestUtil.setUser(_user);
+
+		List<Object> models = ReflectionTestUtil.invoke(
+			_mvcRenderCommand, "_getModels", new Class<?>[] {clazz},
+			translationRequestHelper);
+
+		Assert.assertEquals(models.toString(), 1, models.size());
+	}
+
+	@Inject
+	private CompanyLocalService _companyLocalService;
+
 	@DeleteAfterTestRun
 	private Group _group;
 
@@ -285,6 +371,9 @@ public class ExportTranslationMVCRenderCommandTest {
 
 	@Inject
 	private JournalArticleLocalService _journalArticleLocalService;
+
+	@Inject
+	private Language _language;
 
 	@Inject(filter = "mvc.command.name=/translation/export_translation")
 	private MVCRenderCommand _mvcRenderCommand;
@@ -295,7 +384,16 @@ public class ExportTranslationMVCRenderCommandTest {
 	@Inject
 	private PortletURLFactory _portletURLFactory;
 
+	@DeleteAfterTestRun
+	private Role _role;
+
 	@Inject
 	private SegmentsExperienceLocalService _segmentsExperienceLocalService;
+
+	@DeleteAfterTestRun
+	private User _user;
+
+	@Inject
+	private UserLocalService _userLocalService;
 
 }
