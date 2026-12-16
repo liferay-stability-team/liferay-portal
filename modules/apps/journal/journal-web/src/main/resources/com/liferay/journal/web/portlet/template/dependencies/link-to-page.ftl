@@ -3,5 +3,5 @@
 <#assign variableName = name + ".getFriendlyUrl()" />
 
 <a data-senna-off="true" href="${getVariableReferenceCode(variableName)}">
-	${label}
+	${getLabelCode(label)}
 </a>

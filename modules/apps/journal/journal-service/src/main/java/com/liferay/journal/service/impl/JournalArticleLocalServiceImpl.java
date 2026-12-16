@@ -7833,9 +7833,13 @@ public class JournalArticleLocalServiceImpl
 			String code = templateVariableDefinition.generateCode(
 				TemplateConstants.LANG_TYPE_FTL)[0];
 
-			sb.append("<dt class=\"text-capitalize\"><#noparse>");
-			sb.append(HtmlUtil.escape(templateVariableDefinition.getLabel()));
-			sb.append("</#noparse></dt><dd>");
+			sb.append("<dt class=\"text-capitalize\">");
+			sb.append(
+				StringUtil.replace(
+					HtmlUtil.escape(templateVariableDefinition.getLabel()),
+					new char[] {'[', '\\', '{'},
+					new String[] {"&#91;", "&#92;", "&#123;"}));
+			sb.append("</dt><dd>");
 			sb.append(code);
 			sb.append("</dd>");
 		}
