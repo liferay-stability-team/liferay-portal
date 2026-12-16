@@ -33,6 +33,7 @@ import com.liferay.document.library.kernel.service.DLTrashService;
 import com.liferay.document.library.kernel.util.DL;
 import com.liferay.document.library.util.DLFileEntryTypeUtil;
 import com.liferay.document.library.web.internal.helper.DLTrashHelper;
+import com.liferay.document.library.web.internal.security.permission.resource.DLFileEntryPermission;
 import com.liferay.dynamic.data.mapping.kernel.DDMFormValues;
 import com.liferay.dynamic.data.mapping.model.DDMStructure;
 import com.liferay.dynamic.data.mapping.storage.DDMStorageEngineManager;
@@ -51,6 +52,7 @@ import com.liferay.portal.kernel.repository.capabilities.TrashCapability;
 import com.liferay.portal.kernel.repository.model.FileEntry;
 import com.liferay.portal.kernel.repository.model.Folder;
 import com.liferay.portal.kernel.security.auth.PrincipalException;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.ServiceContextFactory;
 import com.liferay.portal.kernel.servlet.HttpHeaders;
@@ -196,6 +198,10 @@ public class DLWebDAVStorageImpl extends BaseWebDAVStorageImpl {
 			String fileName = _getFileName(destinationArray);
 
 			FileEntry fileEntry = (FileEntry)resource.getModel();
+
+			DLFileEntryPermission.check(
+				webDAVRequest.getPermissionChecker(), fileEntry,
+				ActionKeys.DOWNLOAD);
 
 			InputStream inputStream = fileEntry.getContentStream();
 
@@ -679,6 +685,10 @@ public class DLWebDAVStorageImpl extends BaseWebDAVStorageImpl {
 				try {
 					FileEntry destFileEntry = _getFileEntryByFileName(
 						groupId, newParentFolderId, fileName);
+
+					DLFileEntryPermission.check(
+						webDAVRequest.getPermissionChecker(), fileEntry,
+						ActionKeys.DOWNLOAD);
 
 					InputStream inputStream = fileEntry.getContentStream();
 
