@@ -7,12 +7,18 @@
 
 <%@ include file="/init.jsp" %>
 
-<clay:row>
-	<clay:col
-		md="4"
-	>
-		<clay:vertical-card
-			verticalCard="<%= new JournalDDMTemplateVerticalCard(journalContentDisplayContext.getDDMTemplate(), request) %>"
-		/>
-	</clay:col>
-</clay:row>
+<%
+DDMTemplate ddmTemplate = journalContentDisplayContext.getDDMTemplate();
+%>
+
+<c:if test="<%= ddmTemplate != null %>">
+	<clay:row>
+		<clay:col
+			md="4"
+		>
+			<clay:vertical-card
+				verticalCard="<%= new JournalDDMTemplateVerticalCard(ddmTemplate, request) %>"
+			/>
+		</clay:col>
+	</clay:row>
+</c:if>

@@ -12,6 +12,7 @@ import com.liferay.asset.kernel.model.AssetRendererFactory;
 import com.liferay.asset.kernel.service.AssetEntryLocalServiceUtil;
 import com.liferay.asset.kernel.service.AssetEntryServiceUtil;
 import com.liferay.asset.util.LinkedAssetEntryIdsUtil;
+import com.liferay.depot.util.SiteConnectedGroupGroupProviderUtil;
 import com.liferay.document.library.kernel.document.conversion.DocumentConversionUtil;
 import com.liferay.dynamic.data.mapping.item.selector.DDMTemplateItemSelectorCriterion;
 import com.liferay.dynamic.data.mapping.item.selector.DDMTemplateItemSelectorReturnType;
@@ -52,6 +53,7 @@ import com.liferay.portal.kernel.portlet.url.builder.PortletURLBuilder;
 import com.liferay.portal.kernel.security.permission.ActionKeys;
 import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
 import com.liferay.portal.kernel.service.GroupLocalServiceUtil;
+import com.liferay.portal.kernel.service.permission.GroupPermissionUtil;
 import com.liferay.portal.kernel.theme.PortletDisplay;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
 import com.liferay.portal.kernel.trash.TrashHandler;
@@ -149,12 +151,14 @@ public class JournalContentDisplayContext {
 			return _article;
 		}
 
-		_article = _getArticleByPreviewAssetEntryId();
+		JournalArticle journalArticle = _getArticleByPreviewAssetEntryId();
 
-		if ((_article != null) &&
+		if ((journalArticle != null) &&
 			JournalArticlePermission.contains(
-				_themeDisplay.getPermissionChecker(), _article,
+				_themeDisplay.getPermissionChecker(), journalArticle,
 				ActionKeys.UPDATE)) {
+
+			_article = journalArticle;
 
 			return _article;
 		}
@@ -163,13 +167,13 @@ public class JournalContentDisplayContext {
 			_portletRequest, "articleResourcePrimKey");
 
 		if (articleResourcePrimKey == -1) {
-			return _article;
+			return null;
 		}
 
-		JournalArticle article = null;
+		journalArticle = null;
 
 		if (articleResourcePrimKey != 0) {
-			article = JournalArticleLocalServiceUtil.fetchLatestArticle(
+			journalArticle = JournalArticleLocalServiceUtil.fetchLatestArticle(
 				articleResourcePrimKey, WorkflowConstants.STATUS_ANY, true);
 		}
 		else if (!Validator.isBlank(getArticleId())) {
@@ -181,25 +185,32 @@ public class JournalContentDisplayContext {
 				articleResourcePrimKey = articleResource.getResourcePrimKey();
 			}
 
-			article = JournalArticleLocalServiceUtil.fetchLatestArticle(
+			journalArticle = JournalArticleLocalServiceUtil.fetchLatestArticle(
 				articleResourcePrimKey, WorkflowConstants.STATUS_ANY, true);
 		}
 		else if (!Validator.isBlank(getArticleExternalReferenceCode())) {
-			article =
+			journalArticle =
 				JournalArticleLocalServiceUtil.
 					fetchLatestArticleByExternalReferenceCode(
 						getArticleGroupId(), getArticleExternalReferenceCode(),
 						WorkflowConstants.STATUS_ANY, true);
 
-			if ((article != null) &&
+			if ((journalArticle != null) &&
 				Objects.equals(
-					article.getStatus(), WorkflowConstants.STATUS_IN_TRASH)) {
+					journalArticle.getStatus(),
+					WorkflowConstants.STATUS_IN_TRASH)) {
 
-				article = null;
+				journalArticle = null;
 			}
 		}
 
-		_article = article;
+		if ((journalArticle != null) && !_isConfiguredArticle(journalArticle) &&
+			!_hasViewPermission(journalArticle)) {
+
+			return null;
+		}
+
+		_article = journalArticle;
 
 		return _article;
 	}
@@ -273,32 +284,10 @@ public class JournalContentDisplayContext {
 			return _articleGroupId;
 		}
 
-		_articleGroupId = ParamUtil.getLong(
-			_portletRequest, "groupId",
-			_journalContentPortletInstanceConfiguration.groupId());
-
-		if (_articleGroupId > 0) {
-			return _articleGroupId;
-		}
-
-		String groupExternalReferenceCode =
-			_journalContentPortletInstanceConfiguration.
-				groupExternalReferenceCode();
-
-		if (Validator.isNotNull(groupExternalReferenceCode)) {
-			Group group =
-				GroupLocalServiceUtil.fetchGroupByExternalReferenceCode(
-					groupExternalReferenceCode, _themeDisplay.getCompanyId());
-
-			if (group != null) {
-				_articleGroupId = group.getGroupId();
-
-				return _articleGroupId;
-			}
-		}
+		_articleGroupId = ParamUtil.getLong(_portletRequest, "groupId");
 
 		if (_articleGroupId <= 0) {
-			_articleGroupId = _themeDisplay.getScopeGroupId();
+			_articleGroupId = _getConfiguredGroupId();
 		}
 
 		return _articleGroupId;
@@ -1098,6 +1087,30 @@ public class JournalContentDisplayContext {
 			JournalArticle.class.getName(), assetRenderer.getClassPK());
 	}
 
+	private long _getConfiguredGroupId() {
+		long groupId = _journalContentPortletInstanceConfiguration.groupId();
+
+		if (groupId > 0) {
+			return groupId;
+		}
+
+		String groupExternalReferenceCode =
+			_journalContentPortletInstanceConfiguration.
+				groupExternalReferenceCode();
+
+		if (Validator.isNotNull(groupExternalReferenceCode)) {
+			Group group =
+				GroupLocalServiceUtil.fetchGroupByExternalReferenceCode(
+					groupExternalReferenceCode, _themeDisplay.getCompanyId());
+
+			if (group != null) {
+				return group.getGroupId();
+			}
+		}
+
+		return _themeDisplay.getScopeGroupId();
+	}
+
 	private DDMTemplate _getDDMTemplate(String ddmTemplateKey)
 		throws PortalException {
 
@@ -1118,6 +1131,50 @@ public class JournalContentDisplayContext {
 
 		return stagingGroupHelper.getStagedPortletGroup(
 			_themeDisplay.getScopeGroup(), JournalPortletKeys.JOURNAL);
+	}
+
+	private boolean _hasViewPermission(JournalArticle journalArticle)
+		throws PortalException {
+
+		if (!JournalArticlePermission.contains(
+				_themeDisplay.getPermissionChecker(), journalArticle,
+				ActionKeys.VIEW)) {
+
+			return false;
+		}
+
+		if ((journalArticle.getGroupId() == _themeDisplay.getScopeGroupId()) ||
+			ArrayUtil.contains(
+				SiteConnectedGroupGroupProviderUtil.
+					getCurrentAndAncestorSiteAndDepotGroupIds(
+						_themeDisplay.getScopeGroupId()),
+				journalArticle.getGroupId())) {
+
+			return true;
+		}
+
+		return GroupPermissionUtil.contains(
+			_themeDisplay.getPermissionChecker(), journalArticle.getGroupId(),
+			ActionKeys.VIEW);
+	}
+
+	private boolean _isConfiguredArticle(JournalArticle journalArticle) {
+		if (journalArticle.getGroupId() != _getConfiguredGroupId()) {
+			return false;
+		}
+
+		if (Objects.equals(
+				journalArticle.getArticleId(),
+				_journalContentPortletInstanceConfiguration.articleId()) ||
+			Objects.equals(
+				journalArticle.getExternalReferenceCode(),
+				_journalContentPortletInstanceConfiguration.
+					articleExternalReferenceCode())) {
+
+			return true;
+		}
+
+		return false;
 	}
 
 	private static final boolean _STAGING_LIVE_GROUP_LOCKING_ENABLED =

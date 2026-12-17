@@ -7,6 +7,12 @@
 
 <%@ include file="/init.jsp" %>
 
-<clay:vertical-card
-	verticalCard="<%= new JournalArticleVerticalCard(journalContentDisplayContext.getArticle(), journalContentDisplayContext.getAssetRenderer(), renderRequest) %>"
-/>
+<%
+JournalArticle journalArticle = journalContentDisplayContext.getArticle();
+%>
+
+<c:if test="<%= journalArticle != null %>">
+	<clay:vertical-card
+		verticalCard="<%= new JournalArticleVerticalCard(journalArticle, journalContentDisplayContext.getAssetRenderer(), renderRequest) %>"
+	/>
+</c:if>
