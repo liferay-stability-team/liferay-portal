@@ -16,6 +16,7 @@ import com.liferay.document.library.web.internal.display.context.helper.DLPortle
 import com.liferay.document.library.web.internal.display.context.helper.DLRequestHelper;
 import com.liferay.document.library.web.internal.security.permission.resource.DLPermission;
 import com.liferay.document.library.web.internal.util.DLFolderUtil;
+import com.liferay.document.library.web.internal.util.GetFileActionUtil;
 import com.liferay.petra.function.transform.TransformUtil;
 import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.portal.kernel.change.tracking.CTCollectionThreadLocal;
@@ -155,6 +156,13 @@ public class ActionUtil {
 
 		if (Validator.isNotNull(version)) {
 			fileVersion = fileEntry.getFileVersion(version);
+
+			ThemeDisplay themeDisplay =
+				(ThemeDisplay)httpServletRequest.getAttribute(
+					WebKeys.THEME_DISPLAY);
+
+			GetFileActionUtil.checkFileVersion(
+				fileEntry, fileVersion, themeDisplay.getPermissionChecker());
 		}
 		else {
 			fileVersion = fileEntry.getFileVersion();

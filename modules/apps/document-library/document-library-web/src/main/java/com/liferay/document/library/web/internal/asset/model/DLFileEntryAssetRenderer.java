@@ -17,6 +17,7 @@ import com.liferay.document.library.kernel.model.DLFileEntry;
 import com.liferay.document.library.kernel.model.DLFileEntryConstants;
 import com.liferay.document.library.kernel.service.DLFileEntryLocalService;
 import com.liferay.document.library.web.internal.security.permission.resource.DLFileEntryPermission;
+import com.liferay.document.library.web.internal.util.GetFileActionUtil;
 import com.liferay.info.item.ClassPKInfoItemIdentifier;
 import com.liferay.info.item.InfoItemReference;
 import com.liferay.petra.string.CharPool;
@@ -392,7 +393,20 @@ public class DLFileEntryAssetRenderer
 			Validator.isNotNull(version)) {
 
 			if ((_fileEntry != null) && Validator.isNotNull(version)) {
-				_fileVersion = _fileEntry.getFileVersion(version);
+				FileVersion fileVersion = _fileEntry.getFileVersion(version);
+
+				ThemeDisplay themeDisplay =
+					(ThemeDisplay)httpServletRequest.getAttribute(
+						WebKeys.THEME_DISPLAY);
+
+				if (!GetFileActionUtil.isViewable(
+						_fileEntry, fileVersion,
+						themeDisplay.getPermissionChecker())) {
+
+					fileVersion = _fileEntry.getFileVersion();
+				}
+
+				_fileVersion = fileVersion;
 			}
 
 			httpServletRequest.setAttribute(

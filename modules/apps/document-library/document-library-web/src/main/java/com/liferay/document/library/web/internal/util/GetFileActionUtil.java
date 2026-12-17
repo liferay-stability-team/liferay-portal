@@ -33,6 +33,7 @@ import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.kernel.util.PortalUtil;
 import com.liferay.portal.kernel.util.Validator;
 import com.liferay.portal.kernel.util.WebKeys;
+import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.repository.liferayrepository.model.LiferayFileEntry;
 
 import jakarta.servlet.ServletException;
@@ -50,6 +51,37 @@ import java.util.List;
  * @author Iván Zaera
  */
 public class GetFileActionUtil {
+
+	public static void checkFileVersion(
+			FileEntry fileEntry, FileVersion fileVersion,
+			PermissionChecker permissionChecker)
+		throws PortalException {
+
+		if (!isViewable(fileEntry, fileVersion, permissionChecker)) {
+			throw new NoSuchFileVersionException(
+				StringBundler.concat(
+					"No FileVersion exists with the key {fileVersionId=",
+					fileVersion.getFileVersionId(), "}"));
+		}
+	}
+
+	public static boolean isViewable(
+			FileEntry fileEntry, FileVersion fileVersion,
+			PermissionChecker permissionChecker)
+		throws PortalException {
+
+		if ((fileVersion.getStatus() == WorkflowConstants.STATUS_APPROVED) ||
+			(fileVersion.getUserId() == permissionChecker.getUserId()) ||
+			permissionChecker.isContentReviewer(
+				fileVersion.getCompanyId(), fileVersion.getGroupId()) ||
+			DLFileEntryPermission.contains(
+				permissionChecker, fileEntry, ActionKeys.UPDATE)) {
+
+			return true;
+		}
+
+		return false;
+	}
 
 	public static void processRequest(
 			HttpServletRequest httpServletRequest,
@@ -98,27 +130,6 @@ public class GetFileActionUtil {
 			PortalUtil.sendError(
 				exception, httpServletRequest, httpServletResponse);
 		}
-	}
-
-	private static void _checkFileVersion(
-			FileEntry fileEntry, FileVersion fileVersion,
-			PermissionChecker permissionChecker)
-		throws PortalException {
-
-		if (fileVersion.isApproved() ||
-			(fileVersion.getUserId() == permissionChecker.getUserId()) ||
-			permissionChecker.isContentReviewer(
-				fileVersion.getCompanyId(), fileVersion.getGroupId()) ||
-			DLFileEntryPermission.contains(
-				permissionChecker, fileEntry, ActionKeys.UPDATE)) {
-
-			return;
-		}
-
-		throw new NoSuchFileVersionException(
-			StringBundler.concat(
-				"No FileVersion exists with the key {fileVersionId=",
-				fileVersion.getFileVersionId(), "}"));
 	}
 
 	private static void _getFile(
@@ -209,7 +220,7 @@ public class GetFileActionUtil {
 
 		FileVersion fileVersion = fileEntry.getFileVersion(version);
 
-		_checkFileVersion(
+		checkFileVersion(
 			fileEntry, fileVersion, themeDisplay.getPermissionChecker());
 
 		InputStream inputStream = fileVersion.getContentStream(true);
