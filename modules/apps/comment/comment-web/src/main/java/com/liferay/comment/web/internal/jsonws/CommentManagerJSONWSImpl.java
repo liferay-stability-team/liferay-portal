@@ -18,8 +18,6 @@ import com.liferay.portal.kernel.jsonwebservice.JSONWebServiceMode;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.security.access.control.AccessControlled;
-import com.liferay.portal.kernel.security.permission.ActionKeys;
-import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermissionUtil;
 import com.liferay.portal.kernel.service.BaseServiceImpl;
 import com.liferay.portal.kernel.service.GroupLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
@@ -124,9 +122,9 @@ public class CommentManagerJSONWSImpl
 	public boolean hasDiscussion(long groupId, String className, long classPK)
 		throws PortalException {
 
-		ModelResourcePermissionUtil.contains(
-			getPermissionChecker(), groupId, className, classPK,
-			ActionKeys.VIEW);
+		_discussionPermission.checkViewPermission(
+			getPermissionChecker(), _getCompanyId(groupId), groupId, className,
+			classPK);
 
 		return _commentManager.hasDiscussion(className, classPK);
 	}
