@@ -78,7 +78,7 @@ public class AMServletTest {
 	public void testDoGet() throws Exception {
 		String html = StringBundler.concat(
 			"<html><body>", RandomTestUtil.randomString(), "</body></html>");
-		String javascript = StringBundler.concat(
+		String javaScript = StringBundler.concat(
 			"alert('", RandomTestUtil.randomString(), "');");
 
 		_testDoGet(
@@ -86,10 +86,10 @@ public class AMServletTest {
 			HttpHeaders.CONTENT_DISPOSITION_INLINE, ".jpg",
 			ContentTypes.IMAGE_JPEG);
 		_testDoGet(
-			html.getBytes(), HttpHeaders.CONTENT_DISPOSITION_ATTACHMENT, ".html",
-			ContentTypes.TEXT_HTML);
+			html.getBytes(), HttpHeaders.CONTENT_DISPOSITION_ATTACHMENT,
+			".html", ContentTypes.TEXT_HTML);
 		_testDoGet(
-			javascript.getBytes(), HttpHeaders.CONTENT_DISPOSITION_ATTACHMENT,
+			javaScript.getBytes(), HttpHeaders.CONTENT_DISPOSITION_ATTACHMENT,
 			".js", ContentTypes.TEXT_JAVASCRIPT);
 	}
 
