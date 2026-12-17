@@ -611,10 +611,13 @@ public class StructuredContentResourceImpl
 			Long structuredContentId, Rating rating)
 		throws Exception {
 
+		JournalArticle journalArticle = _journalArticleService.getLatestArticle(
+			structuredContentId);
+
 		SPIRatingResource<Rating> spiRatingResource = _getSPIRatingResource();
 
 		return spiRatingResource.addOrUpdateRating(
-			rating.getRatingValue(), structuredContentId);
+			rating.getRatingValue(), journalArticle.getResourcePrimKey());
 	}
 
 	@Override
@@ -674,10 +677,13 @@ public class StructuredContentResourceImpl
 			Long structuredContentId, Rating rating)
 		throws Exception {
 
+		JournalArticle journalArticle = _journalArticleService.getLatestArticle(
+			structuredContentId);
+
 		SPIRatingResource<Rating> spiRatingResource = _getSPIRatingResource();
 
 		return spiRatingResource.addOrUpdateRating(
-			rating.getRatingValue(), structuredContentId);
+			rating.getRatingValue(), journalArticle.getResourcePrimKey());
 	}
 
 	@Override
