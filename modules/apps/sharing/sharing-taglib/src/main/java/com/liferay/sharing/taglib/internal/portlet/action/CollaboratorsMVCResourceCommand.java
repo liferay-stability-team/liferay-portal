@@ -17,12 +17,16 @@ import com.liferay.portal.kernel.util.WebKeys;
 import com.liferay.sharing.configuration.SharingConfiguration;
 import com.liferay.sharing.configuration.SharingConfigurationFactory;
 import com.liferay.sharing.constants.SharingPortletKeys;
+import com.liferay.sharing.security.permission.SharingEntryAction;
+import com.liferay.sharing.security.permission.SharingPermission;
 import com.liferay.sharing.taglib.internal.util.CollaboratorsUtil;
 
 import jakarta.portlet.ResourceRequest;
 import jakarta.portlet.ResourceResponse;
 
 import jakarta.servlet.http.HttpServletRequest;
+
+import java.util.Collections;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -64,14 +68,19 @@ public class CollaboratorsMVCResourceCommand extends BaseMVCResourceCommand {
 				themeDisplay.getUserId());
 		}
 
+		long classNameId = _classNameLocalService.getClassNameId(
+			ParamUtil.getString(httpServletRequest, "className"));
 		long classPK = ParamUtil.getLong(httpServletRequest, "classPK");
+
+		_sharingPermission.check(
+			themeDisplay.getPermissionChecker(), classNameId, classPK,
+			themeDisplay.getScopeGroupId(),
+			Collections.singletonList(SharingEntryAction.VIEW));
 
 		JSONPortletResponseUtil.writeJSON(
 			resourceRequest, resourceResponse,
 			CollaboratorsUtil.getCollaboratorsJSONObject(
-				_classNameLocalService.getClassNameId(
-					ParamUtil.getString(httpServletRequest, "className")),
-				classPK, themeDisplay));
+				classNameId, classPK, themeDisplay));
 	}
 
 	@Reference
@@ -82,5 +91,8 @@ public class CollaboratorsMVCResourceCommand extends BaseMVCResourceCommand {
 
 	@Reference
 	private SharingConfigurationFactory _sharingConfigurationFactory;
+
+	@Reference
+	private SharingPermission _sharingPermission;
 
 }
