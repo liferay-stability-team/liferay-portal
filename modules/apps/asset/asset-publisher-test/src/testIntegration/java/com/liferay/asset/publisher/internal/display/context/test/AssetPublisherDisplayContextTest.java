@@ -6,8 +6,11 @@
 package com.liferay.asset.publisher.internal.display.context.test;
 
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
+import com.liferay.asset.kernel.AssetRendererFactoryRegistryUtil;
 import com.liferay.asset.kernel.model.AssetCategory;
 import com.liferay.asset.kernel.model.AssetEntry;
+import com.liferay.asset.kernel.model.AssetRenderer;
+import com.liferay.asset.kernel.model.AssetRendererFactory;
 import com.liferay.asset.kernel.model.AssetVocabulary;
 import com.liferay.asset.kernel.service.AssetCategoryLocalService;
 import com.liferay.asset.kernel.service.AssetEntryLocalService;
@@ -45,19 +48,28 @@ import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.model.LayoutConstants;
+import com.liferay.portal.kernel.model.ResourceConstants;
+import com.liferay.portal.kernel.model.Role;
+import com.liferay.portal.kernel.model.User;
+import com.liferay.portal.kernel.model.role.RoleConstants;
 import com.liferay.portal.kernel.portlet.LiferayPortletConfig;
 import com.liferay.portal.kernel.portlet.LiferayWindowState;
 import com.liferay.portal.kernel.portlet.PortletConfigFactoryUtil;
 import com.liferay.portal.kernel.portlet.bridges.mvc.constants.MVCRenderConstants;
 import com.liferay.portal.kernel.portlet.url.builder.PortletURLBuilder;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
+import com.liferay.portal.kernel.security.permission.PermissionCheckerFactoryUtil;
 import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
 import com.liferay.portal.kernel.service.CompanyLocalService;
 import com.liferay.portal.kernel.service.GroupLocalService;
 import com.liferay.portal.kernel.service.LayoutLocalService;
 import com.liferay.portal.kernel.service.PortletLocalService;
+import com.liferay.portal.kernel.service.ResourcePermissionLocalService;
+import com.liferay.portal.kernel.service.RoleLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.settings.LocalizedValuesMap;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
+import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.portlet.MockLiferayPortletRenderRequest;
 import com.liferay.portal.kernel.test.portlet.MockLiferayPortletRenderResponse;
 import com.liferay.portal.kernel.test.portlet.MockLiferayPortletURL;
@@ -67,6 +79,7 @@ import com.liferay.portal.kernel.test.util.GroupTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
+import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.theme.PortletDisplay;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
 import com.liferay.portal.kernel.util.HashMapBuilder;
@@ -343,6 +356,57 @@ public class AssetPublisherDisplayContextTest {
 	}
 
 	@Test
+	@TestInfo("LPD-120431")
+	public void testGetAssetRenderer() throws Exception {
+		JournalArticle journalArticle = JournalTestUtil.addArticle(
+			_group.getGroupId(),
+			JournalFolderConstants.DEFAULT_PARENT_FOLDER_ID);
+
+		JournalArticle draftJournalArticle = JournalTestUtil.updateArticle(
+			journalArticle, journalArticle.getTitleMap(),
+			journalArticle.getContent(), true, false,
+			ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
+
+		Object assetPublisherDisplayContext = _getAssetPublisherDisplayContext(
+			LayoutTestUtil.addTypePortletLayout(_group),
+			new PortletPreferencesImpl());
+
+		_mockLiferayPortletRenderRequest.setParameter(
+			"previewClassNameId",
+			String.valueOf(_portal.getClassNameId(JournalArticle.class)));
+		_mockLiferayPortletRenderRequest.setParameter(
+			"previewClassPK",
+			String.valueOf(journalArticle.getResourcePrimKey()));
+		_mockLiferayPortletRenderRequest.setParameter(
+			"previewType", String.valueOf(AssetRendererFactory.TYPE_LATEST));
+
+		AssetEntry assetEntry = _assetEntryLocalService.getEntry(
+			JournalArticle.class.getName(),
+			journalArticle.getResourcePrimKey());
+
+		_user = UserTestUtil.addUser(_group.getGroupId());
+
+		// Without update permission
+
+		_assertGetAssetRenderer(
+			assetEntry, assetPublisherDisplayContext, journalArticle);
+
+		// With update permission
+
+		Role role = _roleLocalService.getRole(
+			_group.getCompanyId(), RoleConstants.USER);
+
+		_resourcePermissionLocalService.setResourcePermissions(
+			_group.getCompanyId(), JournalArticle.class.getName(),
+			ResourceConstants.SCOPE_INDIVIDUAL,
+			String.valueOf(journalArticle.getResourcePrimKey()),
+			role.getRoleId(), new String[] {ActionKeys.UPDATE});
+
+		_assertGetAssetRenderer(
+			assetEntry, assetPublisherDisplayContext, draftJournalArticle);
+	}
+
+	@Test
 	public void testGetEmailAssetEntryAddedBody() throws Exception {
 		PortletPreferences portletPreferences = new PortletPreferencesImpl();
 
@@ -534,6 +598,25 @@ public class AssetPublisherDisplayContextTest {
 			RandomTestUtil.randomString(), RandomTestUtil.randomString(),
 			StringPool.BLANK, type, false, false, StringPool.BLANK,
 			serviceContext);
+	}
+
+	private void _assertGetAssetRenderer(
+			AssetEntry assetEntry, Object assetPublisherDisplayContext,
+			JournalArticle expectedJournalArticle)
+		throws Exception {
+
+		_themeDisplay.setPermissionChecker(
+			PermissionCheckerFactoryUtil.create(_user));
+
+		AssetRenderer<?> assetRenderer = ReflectionTestUtil.invoke(
+			assetPublisherDisplayContext, "getAssetRenderer",
+			new Class<?>[] {AssetEntry.class, AssetRendererFactory.class},
+			assetEntry,
+			AssetRendererFactoryRegistryUtil.getAssetRendererFactoryByClassName(
+				JournalArticle.class.getName()));
+
+		Assert.assertEquals(
+			expectedJournalArticle, assetRenderer.getAssetObject());
 	}
 
 	private List<AssetEntryResult> _getAssetEntryResults(
@@ -873,7 +956,16 @@ public class AssetPublisherDisplayContextTest {
 	@Inject
 	private PortletLocalService _portletLocalService;
 
+	@Inject
+	private ResourcePermissionLocalService _resourcePermissionLocalService;
+
+	@Inject
+	private RoleLocalService _roleLocalService;
+
 	private ThemeDisplay _themeDisplay;
+
+	@DeleteAfterTestRun
+	private User _user;
 
 	private static class TestMockLiferayPortletRenderRequest
 		extends MockLiferayPortletRenderRequest {

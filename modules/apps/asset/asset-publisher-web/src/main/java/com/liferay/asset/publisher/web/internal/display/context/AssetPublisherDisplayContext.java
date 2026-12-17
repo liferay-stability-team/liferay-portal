@@ -513,6 +513,31 @@ public class AssetPublisherDisplayContext {
 				infoCollectionProviderItemSelectorCriterion));
 	}
 
+	public AssetRenderer<?> getAssetRenderer(
+			AssetEntry assetEntry, AssetRendererFactory<?> assetRendererFactory)
+		throws PortalException {
+
+		if ((assetEntry.getClassNameId() == ParamUtil.getLong(
+				_portletRequest, "previewClassNameId")) &&
+			(assetEntry.getClassPK() == ParamUtil.getLong(
+				_portletRequest, "previewClassPK"))) {
+
+			AssetRenderer<?> assetRenderer =
+				assetRendererFactory.getAssetRenderer(
+					assetEntry.getClassPK(),
+					ParamUtil.getInteger(_portletRequest, "previewType"));
+
+			if ((assetRenderer != null) &&
+				assetRenderer.hasEditPermission(
+					_themeDisplay.getPermissionChecker())) {
+
+				return assetRenderer;
+			}
+		}
+
+		return assetRendererFactory.getAssetRenderer(assetEntry.getClassPK());
+	}
+
 	public String getAssetTagName() {
 		if (_assetTagName != null) {
 			return _assetTagName;

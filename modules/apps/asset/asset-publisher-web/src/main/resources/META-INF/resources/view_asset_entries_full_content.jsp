@@ -8,9 +8,7 @@
 <%@ include file="/init.jsp" %>
 
 <%
-long previewClassNameId = ParamUtil.getLong(request, "previewClassNameId");
 long previewClassPK = ParamUtil.getLong(request, "previewClassPK");
-int previewType = ParamUtil.getInteger(request, "previewType");
 
 AssetEntryResult assetEntryResult = (AssetEntryResult)request.getAttribute("view.jsp-assetEntryResult");
 %>
@@ -30,12 +28,7 @@ for (AssetEntry assetEntry : assetEntryResult.getAssetEntries()) {
 	AssetRenderer<?> assetRenderer = null;
 
 	try {
-		if ((previewClassNameId == assetEntry.getClassNameId()) && (previewClassPK == assetEntry.getClassPK())) {
-			assetRenderer = assetRendererFactory.getAssetRenderer(assetEntry.getClassPK(), previewType);
-		}
-		else {
-			assetRenderer = assetRendererFactory.getAssetRenderer(assetEntry.getClassPK());
-		}
+		assetRenderer = assetPublisherDisplayContext.getAssetRenderer(assetEntry, assetRendererFactory);
 	}
 	catch (Exception exception) {
 		if (_log.isWarnEnabled()) {
