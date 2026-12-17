@@ -130,6 +130,7 @@ import com.liferay.portal.test.log.LogCapture;
 import com.liferay.portal.test.log.LoggerTestUtil;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.SynchronousMailTestRule;
+import com.liferay.ratings.kernel.service.RatingsEntryLocalService;
 
 import java.io.InputStream;
 
@@ -820,6 +821,17 @@ public class StructuredContentResourceTest
 	}
 
 	@Override
+	@Test
+	public void testPutStructuredContentMyRating() throws Exception {
+		super.testPutStructuredContentMyRating();
+
+		_testPutStructuredContentMyRatingWithoutView(
+			"createStructuredContentMyRating");
+		_testPutStructuredContentMyRatingWithoutView(
+			"updateStructuredContentMyRating");
+	}
+
+	@Override
 	protected String[] getAdditionalAssertFieldNames() {
 		return new String[] {
 			"contentStructureId", "description", "priority", "title"
@@ -1362,6 +1374,22 @@ public class StructuredContentResourceTest
 			getStructuredContentRenderedContentByDisplayPageDisplayPageKey(
 				journalArticle.getResourcePrimKey(),
 				layoutPageTemplateEntry.getLayoutPageTemplateEntryKey());
+	}
+
+	private void _invokeGraphQLField(
+			GraphQLField graphQLField, String password, User user)
+		throws Exception {
+
+		HTTPTestUtil.customize(
+		).withCredentials(
+			user.getEmailAddress(), password
+		).apply(
+			() -> HTTPTestUtil.invokeToJSONObject(
+				JSONUtil.put(
+					"query", graphQLField.toString()
+				).toString(),
+				"graphql", Http.Method.POST)
+		);
 	}
 
 	private String _randomColor() {
@@ -3972,6 +4000,58 @@ public class StructuredContentResourceTest
 		assertValid(putStructuredContent);
 	}
 
+	private void _testPutStructuredContentMyRatingWithoutView(
+			String mutationName)
+		throws Exception {
+
+		StructuredContent structuredContent1 = randomStructuredContent();
+
+		structuredContent1.setViewableBy(StructuredContent.ViewableBy.OWNER);
+
+		StructuredContent structuredContent2 =
+			structuredContentResource.postSiteStructuredContent(
+				testGroup.getGroupId(), structuredContent1);
+
+		GraphQLField graphQLField = new GraphQLField(
+			"mutation",
+			new GraphQLField(
+				mutationName,
+				HashMapBuilder.<String, Object>put(
+					"rating", "{ratingValue: 1}"
+				).put(
+					"structuredContentId", structuredContent2.getId()
+				).build(),
+				new GraphQLField("ratingValue")));
+
+		String password = RandomTestUtil.randomString();
+
+		User user = UserTestUtil.addUser(testCompany, password);
+
+		_invokeGraphQLField(graphQLField, password, user);
+
+		Assert.assertNull(
+			_ratingsEntryLocalService.fetchEntry(
+				user.getUserId(), JournalArticle.class.getName(),
+				structuredContent2.getId()));
+
+		Role role = RoleTestUtil.addRole(
+			RandomTestUtil.randomString(), RoleConstants.TYPE_REGULAR,
+			JournalArticle.class.getName(), ResourceConstants.SCOPE_COMPANY,
+			String.valueOf(user.getCompanyId()), ActionKeys.VIEW);
+
+		_userLocalService.addRoleUser(role.getRoleId(), user);
+
+		_invokeGraphQLField(graphQLField, password, user);
+
+		Assert.assertNotNull(
+			_ratingsEntryLocalService.fetchEntry(
+				user.getUserId(), JournalArticle.class.getName(),
+				structuredContent2.getId()));
+
+		_roleLocalService.deleteRole(role);
+		_userLocalService.deleteUser(user);
+	}
+
 	private void _testPutStructuredContentWithComplexDDMStructure()
 		throws Exception {
 
@@ -4158,6 +4238,9 @@ public class StructuredContentResourceTest
 
 	@Inject
 	private Portal _portal;
+
+	@Inject
+	private RatingsEntryLocalService _ratingsEntryLocalService;
 
 	@Inject
 	private RoleLocalService _roleLocalService;
