@@ -2077,6 +2077,7 @@ public class JournalArticleServiceImpl extends JournalArticleServiceBaseImpl {
 				groupId, folderId, ActionKeys.ADD_ARTICLE);
 		}
 
+		_checkPermissions(article, serviceContext);
 		_checkUserId(userId);
 
 		return journalArticleLocalService.updateArticle(
@@ -2193,6 +2194,8 @@ public class JournalArticleServiceImpl extends JournalArticleServiceBaseImpl {
 				groupId, folderId, ActionKeys.ADD_ARTICLE);
 		}
 
+		_checkPermissions(article, serviceContext);
+
 		return journalArticleLocalService.updateArticle(
 			getUserId(), groupId, folderId, articleId, version, titleMap,
 			descriptionMap, friendlyURLMap, content, ddmTemplateKey, layoutUuid,
@@ -2261,6 +2264,8 @@ public class JournalArticleServiceImpl extends JournalArticleServiceBaseImpl {
 				_journalFolderModelResourcePermission, getPermissionChecker(),
 				groupId, folderId, ActionKeys.ADD_ARTICLE);
 		}
+
+		_checkPermissions(article, serviceContext);
 
 		return journalArticleLocalService.updateArticle(
 			getUserId(), groupId, folderId, articleId, version, content,
@@ -2407,6 +2412,21 @@ public class JournalArticleServiceImpl extends JournalArticleServiceBaseImpl {
 				getPermissionChecker(), DDMStructure.class.getName(),
 				ddmStructureId, ActionKeys.UPDATE);
 		}
+	}
+
+	private void _checkPermissions(
+			JournalArticle article, ServiceContext serviceContext)
+		throws PortalException {
+
+		if (!serviceContext.isAddGroupPermissions() &&
+			!serviceContext.isAddGuestPermissions() &&
+			(serviceContext.getModelPermissions() == null)) {
+
+			return;
+		}
+
+		_journalArticleModelResourcePermission.check(
+			getPermissionChecker(), article, ActionKeys.PERMISSIONS);
 	}
 
 	private void _checkUserId(long userId) throws PortalException {
