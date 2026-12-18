@@ -25,14 +25,18 @@ import com.liferay.portal.kernel.messaging.MessageListener;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.repository.model.FileEntry;
 import com.liferay.portal.kernel.repository.model.FileVersion;
+import com.liferay.portal.kernel.security.auth.PrincipalException;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
 import com.liferay.portal.kernel.test.TestInfo;
+import com.liferay.portal.kernel.test.context.ContextUserReplace;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
+import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.util.ArrayUtil;
 import com.liferay.portal.kernel.util.ContentTypes;
 import com.liferay.portal.kernel.util.FileUtil;
@@ -140,6 +144,7 @@ public class PDFProcessorTest {
 	}
 
 	@Test
+	@TestInfo("LPD-120622")
 	public void testShouldCleanUpProcessorsOnCancelCheckOut() throws Exception {
 		AtomicBoolean cleanUp = registerCleanUpDLProcessor();
 
@@ -155,12 +160,28 @@ public class PDFProcessorTest {
 		_dlAppService.checkOutFileEntry(
 			fileEntry.getFileEntryId(), _serviceContext);
 
+		try (ContextUserReplace contextUserReplace = new ContextUserReplace(
+				UserTestUtil.addUser(_group.getGroupId()))) {
+
+			_dlAppService.cancelCheckOut(fileEntry.getFileEntryId());
+
+			Assert.fail();
+		}
+		catch (PrincipalException.MustHavePermission principalException) {
+			Assert.assertArrayEquals(
+				new String[] {ActionKeys.OVERRIDE_CHECKOUT},
+				principalException.actionId);
+		}
+
+		Assert.assertFalse(cleanUp.get());
+
 		_dlAppService.cancelCheckOut(fileEntry.getFileEntryId());
 
 		Assert.assertTrue(cleanUp.get());
 	}
 
 	@Test
+	@TestInfo("LPD-120622")
 	public void testShouldCleanUpProcessorsOnDelete() throws Exception {
 		AtomicBoolean cleanUp = registerCleanUpDLProcessor();
 
@@ -172,6 +193,36 @@ public class PDFProcessorTest {
 			StringUtil.randomString(), StringUtil.randomString(),
 			FileUtil.getBytes(getClass(), "dependencies/test.pdf"), null, null,
 			null, _serviceContext);
+
+		try (ContextUserReplace contextUserReplace = new ContextUserReplace(
+				UserTestUtil.addUser(_group.getGroupId()))) {
+
+			try {
+				_dlAppService.deleteFileEntry(fileEntry.getFileEntryId());
+
+				Assert.fail();
+			}
+			catch (PrincipalException.MustHavePermission principalException) {
+				Assert.assertArrayEquals(
+					new String[] {ActionKeys.DELETE},
+					principalException.actionId);
+			}
+
+			try {
+				_dlAppService.deleteFileEntryByTitle(
+					fileEntry.getRepositoryId(), fileEntry.getFolderId(),
+					fileEntry.getTitle());
+
+				Assert.fail();
+			}
+			catch (PrincipalException.MustHavePermission principalException) {
+				Assert.assertArrayEquals(
+					new String[] {ActionKeys.DELETE},
+					principalException.actionId);
+			}
+		}
+
+		Assert.assertFalse(cleanUp.get());
 
 		_dlAppService.deleteFileEntry(fileEntry.getFileEntryId());
 
