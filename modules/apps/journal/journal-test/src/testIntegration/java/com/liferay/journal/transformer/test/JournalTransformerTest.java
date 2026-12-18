@@ -67,6 +67,7 @@ import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
 import com.liferay.portal.kernel.util.Constants;
 import com.liferay.portal.kernel.util.FileUtil;
+import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.HashMapDictionaryBuilder;
 import com.liferay.portal.kernel.util.HtmlUtil;
 import com.liferay.portal.kernel.util.ListUtil;
@@ -581,6 +582,8 @@ public class JournalTransformerTest {
 					_serviceTrackerList.toList(),
 					TransformerListener::isEnabled),
 				null, false, "@@company_id@@", null, Constants.VIEW));
+
+		_testTokensTransformerListenerWithReservedArticleTokens();
 	}
 
 	@Test
@@ -878,6 +881,22 @@ public class JournalTransformerTest {
 				"${.vars[\"" + templateVariableDefinition.getName() +
 					"\"].data}",
 				null, Constants.VIEW));
+	}
+
+	private void _assertTransform(
+			String expected, JournalArticle journalArticle, String script)
+		throws Exception {
+
+		Assert.assertEquals(
+			expected,
+			_transformMethod.invoke(
+				_journalTransformer, journalArticle, null, _journalHelper,
+				LocaleUtil.toLanguageId(LocaleUtil.US),
+				_layoutDisplayPageProviderRegistry,
+				ListUtil.filter(
+					_serviceTrackerList.toList(),
+					TransformerListener::isEnabled),
+				null, false, script, null, Constants.VIEW));
 	}
 
 	private void _assertTransformLinkToLayout(
@@ -1232,6 +1251,35 @@ public class JournalTransformerTest {
 
 	private void _testCreateTemplateNodeTextDDMFormFieldWithPlaintext() {
 		_testCreateTemplateNodeTextDDMFormField(RandomTestUtil.randomString());
+	}
+
+	private void _testTokensTransformerListenerWithReservedArticleTokens()
+		throws Exception {
+
+		_journalArticle.setDescriptionMap(
+			HashMapBuilder.put(
+				LocaleUtil.US, "${6*6}"
+			).build());
+
+		JournalArticle journalArticle = JournalTestUtil.updateArticle(
+			_journalArticle, "${7*7}");
+
+		_assertTransform(
+			"${6*6}", journalArticle, "@reserved_article_description@");
+		_assertTransform(
+			"${7*7}", journalArticle,
+			"<#assign title = '@reserved_article_title@'>${title}");
+		_assertTransform(
+			"${7*7}", journalArticle,
+			"<#assign title = \"@reserved_article_title@\">${title}");
+		_assertTransform("${7*7}", journalArticle, "@reserved_article_title@");
+		_assertTransform(
+			String.valueOf(journalArticle.getUserId()), journalArticle,
+			"<#if @reserved_article_author_id@ gt 0>" +
+				"@reserved_article_author_id@</#if>");
+		_assertTransform(
+			journalArticle.getArticleId(), journalArticle,
+			"@reserved_article_id@");
 	}
 
 	private void _testTransformSameArticleWithDefaultDDMTemplate()
