@@ -6,7 +6,9 @@
 package com.liferay.journal.internal.template.parser;
 
 import com.liferay.journal.constants.JournalPortletKeys;
+import com.liferay.journal.constants.JournalStructureConstants;
 import com.liferay.journal.constants.JournalTransformerListenerKeys;
+import com.liferay.petra.string.CharPool;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.log.Log;
@@ -14,13 +16,16 @@ import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.templateparser.BaseTransformerListener;
 import com.liferay.portal.kernel.templateparser.TransformerListener;
 import com.liferay.portal.kernel.util.GetterUtil;
+import com.liferay.portal.kernel.util.SetUtil;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.util.Validator;
 import com.liferay.portal.kernel.xml.Document;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.osgi.service.component.annotations.Component;
 
@@ -53,7 +58,23 @@ public class TokensTransformerListener extends BaseTransformerListener {
 			_log.debug("onScript");
 		}
 
-		return replace(script, tokens);
+		Map<String, String> scriptTokens = new HashMap<>(tokens);
+
+		scriptTokens.replaceAll(
+			(key, value) -> {
+				String name = StringUtil.replace(
+					key, CharPool.UNDERLINE, CharPool.DASH);
+
+				if (!name.startsWith("reserved-article-") ||
+					_systemGeneratedReservedNames.contains(name)) {
+
+					return value;
+				}
+
+				return StringBundler.concat("${", key, ".getData()}");
+			});
+
+		return replace(script, scriptTokens);
 	}
 
 	/**
@@ -136,5 +157,15 @@ public class TokensTransformerListener extends BaseTransformerListener {
 
 	private static final Log _log = LogFactoryUtil.getLog(
 		TokensTransformerListener.class);
+
+	private static final Set<String> _systemGeneratedReservedNames =
+		SetUtil.fromArray(
+			JournalStructureConstants.RESERVED_ARTICLE_AUTHOR_ID,
+			JournalStructureConstants.RESERVED_ARTICLE_CREATE_DATE,
+			JournalStructureConstants.RESERVED_ARTICLE_DISPLAY_DATE,
+			JournalStructureConstants.RESERVED_ARTICLE_ID_,
+			JournalStructureConstants.RESERVED_ARTICLE_MODIFIED_DATE,
+			JournalStructureConstants.RESERVED_ARTICLE_RESOURCE_PRIM_KEY,
+			JournalStructureConstants.RESERVED_ARTICLE_VERSION);
 
 }
