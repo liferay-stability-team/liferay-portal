@@ -5,6 +5,7 @@
 
 package com.liferay.blogs.internal.util;
 
+import com.liferay.blogs.exception.NoSuchEntryException;
 import com.liferay.blogs.model.BlogsEntry;
 import com.liferay.blogs.service.BlogsEntryLocalService;
 import com.liferay.petra.lang.SafeCloseable;
@@ -20,6 +21,9 @@ import com.liferay.portal.kernel.portlet.FriendlyURLMapper;
 import com.liferay.portal.kernel.portlet.FriendlyURLMapperThreadLocal;
 import com.liferay.portal.kernel.portlet.PortletProvider;
 import com.liferay.portal.kernel.portlet.PortletProviderUtil;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
+import com.liferay.portal.kernel.security.permission.PermissionCheckerFactory;
+import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
 import com.liferay.portal.kernel.service.IdentityServiceContextFunction;
 import com.liferay.portal.kernel.service.PortletLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
@@ -313,6 +317,17 @@ public class PingbackMethodImpl implements Method {
 			entry = _blogsEntryLocalService.getEntry(groupId, urlTitle);
 		}
 
+		if ((entry.getCompanyId() != companyId) || !entry.isApproved() ||
+			!_blogsEntryModelResourcePermission.contains(
+				_permissionCheckerFactory.create(
+					_userLocalService.getGuestUser(companyId)),
+				entry, ActionKeys.VIEW)) {
+
+			throw new NoSuchEntryException(
+				"No blogs entry exists with the primary key " +
+					entry.getEntryId());
+		}
+
 		return entry;
 	}
 
@@ -473,6 +488,10 @@ public class PingbackMethodImpl implements Method {
 	@Reference
 	private BlogsEntryLocalService _blogsEntryLocalService;
 
+	@Reference(target = "(model.class.name=com.liferay.blogs.model.BlogsEntry)")
+	private ModelResourcePermission<BlogsEntry>
+		_blogsEntryModelResourcePermission;
+
 	@Reference
 	private CommentManager _commentManager;
 
@@ -483,6 +502,9 @@ public class PingbackMethodImpl implements Method {
 
 	@Reference
 	private Language _language;
+
+	@Reference
+	private PermissionCheckerFactory _permissionCheckerFactory;
 
 	private PingbackProperties _pingbackProperties;
 

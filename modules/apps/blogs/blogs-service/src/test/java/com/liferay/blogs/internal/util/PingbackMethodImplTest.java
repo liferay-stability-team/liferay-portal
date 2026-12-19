@@ -14,8 +14,13 @@ import com.liferay.portal.kernel.comment.DuplicateCommentException;
 import com.liferay.portal.kernel.language.Language;
 import com.liferay.portal.kernel.language.LanguageUtil;
 import com.liferay.portal.kernel.model.Portlet;
+import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.module.util.SystemBundleUtil;
 import com.liferay.portal.kernel.portlet.FriendlyURLMapper;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
+import com.liferay.portal.kernel.security.permission.PermissionChecker;
+import com.liferay.portal.kernel.security.permission.PermissionCheckerFactory;
+import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
 import com.liferay.portal.kernel.service.PortletLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.UserLocalService;
@@ -79,9 +84,11 @@ public class PingbackMethodImplTest {
 	@Before
 	public void setUp() throws Exception {
 		_setUpBlogsEntryLocalService();
+		_setUpBlogsEntryModelResourcePermission();
 		_setUpHttp();
 		_setUpInetAddressLookup();
 		_setUpLanguageUtil();
+		_setUpPermissionCheckerFactory();
 		_setUpPingbackProperties();
 		_setUpPortalUtil();
 		_setUpPortletIdLookup();
@@ -111,6 +118,25 @@ public class PingbackMethodImplTest {
 	}
 
 	@Test
+	public void testAddPingbackWhenBlogEntryBelongsToAnotherCompany()
+		throws Exception {
+
+		Mockito.when(
+			_blogsEntry.getCompanyId()
+		).thenReturn(
+			RandomTestUtil.randomLong()
+		);
+
+		execute();
+
+		_verifyFault(
+			PingbackMethodImpl.TARGET_URI_INVALID,
+			"Unable to parse target URI");
+
+		Mockito.verifyNoInteractions(_commentManager);
+	}
+
+	@Test
 	public void testAddPingbackWhenBlogEntryDisablesPingbacks()
 		throws Exception {
 
@@ -125,6 +151,41 @@ public class PingbackMethodImplTest {
 		_verifyFault(
 			XmlRpcConstants.REQUESTED_METHOD_NOT_FOUND,
 			"Pingbacks are disabled");
+	}
+
+	@Test
+	public void testAddPingbackWhenBlogEntryIsNotApproved() throws Exception {
+		Mockito.when(
+			_blogsEntry.isApproved()
+		).thenReturn(
+			false
+		);
+
+		execute();
+
+		_verifyFault(
+			PingbackMethodImpl.TARGET_URI_INVALID,
+			"Unable to parse target URI");
+
+		Mockito.verifyNoInteractions(_commentManager);
+	}
+
+	@Test
+	public void testAddPingbackWhenGuestCannotViewBlogEntry() throws Exception {
+		Mockito.when(
+			_blogsEntryModelResourcePermission.contains(
+				_permissionChecker, _blogsEntry, ActionKeys.VIEW)
+		).thenReturn(
+			false
+		);
+
+		execute();
+
+		_verifyFault(
+			PingbackMethodImpl.TARGET_URI_INVALID,
+			"Unable to parse target URI");
+
+		Mockito.verifyNoInteractions(_commentManager);
 	}
 
 	@Test
@@ -479,11 +540,17 @@ public class PingbackMethodImplTest {
 			pingbackMethodImpl, "_blogsEntryLocalService",
 			_blogsEntryLocalService);
 		ReflectionTestUtil.setFieldValue(
+			pingbackMethodImpl, "_blogsEntryModelResourcePermission",
+			_blogsEntryModelResourcePermission);
+		ReflectionTestUtil.setFieldValue(
 			pingbackMethodImpl, "_commentManager", _commentManager);
 		ReflectionTestUtil.setFieldValue(
 			pingbackMethodImpl, "_http", HttpUtil.getHttp());
 		ReflectionTestUtil.setFieldValue(
 			pingbackMethodImpl, "_language", LanguageUtil.getLanguage());
+		ReflectionTestUtil.setFieldValue(
+			pingbackMethodImpl, "_permissionCheckerFactory",
+			_permissionCheckerFactory);
 		ReflectionTestUtil.setFieldValue(
 			pingbackMethodImpl, "_portal", PortalUtil.getPortal());
 		ReflectionTestUtil.setFieldValue(
@@ -495,6 +562,12 @@ public class PingbackMethodImplTest {
 	}
 
 	private void _setUpBlogsEntryLocalService() throws Exception {
+		Mockito.when(
+			_blogsEntry.getCompanyId()
+		).thenReturn(
+			_COMPANY_ID
+		);
+
 		Mockito.when(
 			_blogsEntry.getEntryId()
 		).thenReturn(
@@ -520,10 +593,25 @@ public class PingbackMethodImplTest {
 		);
 
 		Mockito.when(
+			_blogsEntry.isApproved()
+		).thenReturn(
+			true
+		);
+
+		Mockito.when(
 			_blogsEntryLocalService.getEntry(
 				Mockito.anyLong(), Mockito.nullable(String.class))
 		).thenReturn(
 			_blogsEntry
+		);
+	}
+
+	private void _setUpBlogsEntryModelResourcePermission() throws Exception {
+		Mockito.when(
+			_blogsEntryModelResourcePermission.contains(
+				_permissionChecker, _blogsEntry, ActionKeys.VIEW)
+		).thenReturn(
+			true
 		);
 	}
 
@@ -578,6 +666,14 @@ public class PingbackMethodImplTest {
 		LanguageUtil languageUtil = new LanguageUtil();
 
 		languageUtil.setLanguage(_language);
+	}
+
+	private void _setUpPermissionCheckerFactory() throws Exception {
+		Mockito.when(
+			_permissionCheckerFactory.create(_guestUser)
+		).thenReturn(
+			_permissionChecker
+		);
 	}
 
 	private void _setUpPingbackProperties() {
@@ -660,6 +756,12 @@ public class PingbackMethodImplTest {
 	}
 
 	private void _setUpUserLocalService() throws Exception {
+		Mockito.when(
+			_userLocalService.getGuestUser(_COMPANY_ID)
+		).thenReturn(
+			_guestUser
+		);
+
 		Mockito.when(
 			_userLocalService.getGuestUserId(Mockito.anyLong())
 		).thenReturn(
@@ -775,15 +877,23 @@ public class PingbackMethodImplTest {
 	private final BlogsEntry _blogsEntry = Mockito.mock(BlogsEntry.class);
 	private final BlogsEntryLocalService _blogsEntryLocalService = Mockito.mock(
 		BlogsEntryLocalService.class);
+	private final ModelResourcePermission<BlogsEntry>
+		_blogsEntryModelResourcePermission = Mockito.mock(
+			ModelResourcePermission.class);
 	private final CommentManager _commentManager = Mockito.mock(
 		CommentManager.class);
 	private final FriendlyURLMapper _friendlyURLMapper = Mockito.mock(
 		FriendlyURLMapper.class);
+	private final User _guestUser = Mockito.mock(User.class);
 	private final Http _http = Mockito.mock(Http.class);
 	private final PingbackMethodImpl.InetAddressLookup _inetAddressLookup =
 		Mockito.mock(PingbackMethodImpl.InetAddressLookup.class);
 	private final Language _language = Mockito.mock(Language.class);
 	private InetAddress[] _localAddresses;
+	private final PermissionChecker _permissionChecker = Mockito.mock(
+		PermissionChecker.class);
+	private final PermissionCheckerFactory _permissionCheckerFactory =
+		Mockito.mock(PermissionCheckerFactory.class);
 	private final PingbackMethodImpl.PingbackProperties _pingbackProperties =
 		Mockito.mock(PingbackMethodImpl.PingbackProperties.class);
 	private final Portal _portal = Mockito.mock(Portal.class);
