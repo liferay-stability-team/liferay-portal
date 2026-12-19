@@ -574,13 +574,13 @@ public class ImageToolUtil {
 	public static Image getImage(InputStream inputStream)
 		throws ImageResolutionException, IOException {
 
-		return getImage(_fileImpl.getBytes(inputStream, -1, true));
+		return getImage(_getBytes(inputStream, true));
 	}
 
 	public static Image getImage(InputStream inputStream, boolean cleanUpStream)
 		throws ImageResolutionException, IOException {
 
-		return getImage(_fileImpl.getBytes(inputStream, -1, cleanUpStream));
+		return getImage(_getBytes(inputStream, cleanUpStream));
 	}
 
 	public static boolean isNullOrDefaultSpacer(byte[] bytes) {
@@ -876,6 +876,45 @@ public class ImageToolUtil {
 		}
 
 		throw new IOException("No image writer is available for image type");
+	}
+
+	private static byte[] _getBytes(
+			InputStream inputStream, boolean cleanUpStream)
+		throws ImageResolutionException, IOException {
+
+		long maxSize = PropsValues.IMAGE_TOOL_IMAGE_MAX_SIZE;
+
+		if (maxSize <= 0) {
+			return _fileImpl.getBytes(inputStream, -1, cleanUpStream);
+		}
+
+		try {
+			byte[] buffer = new byte[8192];
+			int read = 0;
+			long size = 0;
+			UnsyncByteArrayOutputStream unsyncByteArrayOutputStream =
+				new UnsyncByteArrayOutputStream();
+
+			while ((read = inputStream.read(buffer)) != -1) {
+				size += read;
+
+				if (size > maxSize) {
+					throw new ImageResolutionException(
+						StringBundler.concat(
+							"Image size exceeds the maximum size of ", maxSize,
+							" bytes"));
+				}
+
+				unsyncByteArrayOutputStream.write(buffer, 0, read);
+			}
+
+			return unsyncByteArrayOutputStream.toByteArray();
+		}
+		finally {
+			if (cleanUpStream && (inputStream != null)) {
+				inputStream.close();
+			}
+		}
 	}
 
 	private static RenderedImage _scale(

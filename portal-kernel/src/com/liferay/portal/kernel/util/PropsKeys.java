@@ -1164,6 +1164,9 @@ public interface PropsKeys {
 	public static final String IMAGE_TOOL_IMAGE_MAX_HEIGHT =
 		"image.tool.image.max.height";
 
+	public static final String IMAGE_TOOL_IMAGE_MAX_SIZE =
+		"image.tool.image.max.size";
+
 	public static final String IMAGE_TOOL_IMAGE_MAX_WIDTH =
 		"image.tool.image.max.width";
 

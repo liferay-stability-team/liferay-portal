@@ -948,6 +948,9 @@ public class PropsValues {
 	public static final long IMAGE_TOOL_IMAGE_MAX_HEIGHT = GetterUtil.getLong(
 		PropsUtil.get(PropsKeys.IMAGE_TOOL_IMAGE_MAX_HEIGHT));
 
+	public static final long IMAGE_TOOL_IMAGE_MAX_SIZE = GetterUtil.getLong(
+		PropsUtil.get(PropsKeys.IMAGE_TOOL_IMAGE_MAX_SIZE));
+
 	public static final long IMAGE_TOOL_IMAGE_MAX_WIDTH = GetterUtil.getLong(
 		PropsUtil.get(PropsKeys.IMAGE_TOOL_IMAGE_MAX_WIDTH));
 
