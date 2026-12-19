@@ -9,15 +9,18 @@ import com.liferay.message.boards.constants.MBMessageConstants;
 import com.liferay.message.boards.internal.util.MBUtil;
 import com.liferay.message.boards.model.MBMessage;
 import com.liferay.message.boards.service.MBMessageLocalService;
+import com.liferay.petra.function.transform.TransformUtil;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.exception.PortalException;
+import com.liferay.portal.kernel.language.LanguageUtil;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.parsers.bbcode.BBCodeTranslatorUtil;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
 import com.liferay.portal.kernel.util.HashMapBuilder;
+import com.liferay.portal.kernel.util.HtmlUtil;
 import com.liferay.portal.kernel.util.ListUtil;
 import com.liferay.portal.kernel.util.Validator;
 import com.liferay.portal.kernel.util.WebKeys;
@@ -25,10 +28,13 @@ import com.liferay.portal.kernel.workflow.WorkflowConstants;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
 
 import org.apache.commons.lang.StringUtils;
 
@@ -86,12 +92,14 @@ public class MBMessageNotificationTemplateHelper {
 		return message.getBody();
 	}
 
-	public String renderMessageParentMessageContent(MBMessage parentMessage) {
+	public Function<Locale, String> renderMessageParentMessageContent(
+		MBMessage parentMessage) {
+
 		if ((_maxNumberOfParentMessages == 0) ||
 			(parentMessage.getParentMessageId() ==
 				MBMessageConstants.DEFAULT_PARENT_MESSAGE_ID)) {
 
-			return StringPool.BLANK;
+			return _blankFunction;
 		}
 
 		List<MBMessage> messages = new LinkedList<>();
@@ -113,40 +121,51 @@ public class MBMessageNotificationTemplateHelper {
 			parentMessage.getMessageId(), messages.size());
 
 		if (ListUtil.isEmpty(messages)) {
-			return StringPool.BLANK;
+			return _blankFunction;
 		}
 
-		StringBundler sb = new StringBundler(messages.size());
-
-		sb.append(_getMarkupElement(MarkupElement.START_MESSAGE_THREAD));
-
-		int elementCount = 0;
+		List<String> messageBodies = new ArrayList<>();
 
 		for (MBMessage message : messages) {
-			sb.append(
-				StringBundler.concat(
-					_getMarkupElement(MarkupElement.START_MESSAGE),
-					_getMarkupElement(MarkupElement.START_USER_MESSAGE),
-					_getUserName(message, _getQuote(elementCount)),
-					_getMarkupElement(MarkupElement.END),
-					_getMarkupElement(MarkupElement.START_MESSAGE_BODY),
-					getMessageBody(message, _getQuote(elementCount)),
-					_getMarkupElement(MarkupElement.END),
-					_getMarkupElement(MarkupElement.END_MESSAGE)));
-
-			elementCount++;
+			messageBodies.add(
+				getMessageBody(message, _getQuote(messageBodies.size())));
 		}
 
-		for (int i = 0; i < elementCount; i++) {
-			sb.append(_getMarkupElement(MarkupElement.END_ELEMENT));
-		}
+		return locale -> {
+			StringBundler sb = new StringBundler(messages.size());
 
-		sb.append(_getMarkupElement(MarkupElement.END));
+			sb.append(_getMarkupElement(MarkupElement.START_MESSAGE_THREAD));
 
-		return sb.toString();
+			int elementCount = 0;
+
+			for (MBMessage message : messages) {
+				sb.append(
+					StringBundler.concat(
+						_getMarkupElement(MarkupElement.START_MESSAGE),
+						_getMarkupElement(MarkupElement.START_USER_MESSAGE),
+						_getUserName(locale, message, _getQuote(elementCount)),
+						_getMarkupElement(MarkupElement.END),
+						_getMarkupElement(MarkupElement.START_MESSAGE_BODY),
+						messageBodies.get(elementCount),
+						_getMarkupElement(MarkupElement.END),
+						_getMarkupElement(MarkupElement.END_MESSAGE)));
+
+				elementCount++;
+			}
+
+			for (int i = 0; i < elementCount; i++) {
+				sb.append(_getMarkupElement(MarkupElement.END_ELEMENT));
+			}
+
+			sb.append(_getMarkupElement(MarkupElement.END));
+
+			return sb.toString();
+		};
 	}
 
-	public String renderMessageSiblingMessagesContent(MBMessage message) {
+	public Function<Locale, String> renderMessageSiblingMessagesContent(
+		MBMessage message) {
+
 		int numberOfMessagesByParentMessageId =
 			_numberOfMessagesByParentMessageIds.getOrDefault(
 				message.getParentMessageId(), 0);
@@ -155,14 +174,14 @@ public class MBMessageNotificationTemplateHelper {
 			_maxNumberOfMessages - numberOfMessagesByParentMessageId;
 
 		if (numberOfMessages == 0) {
-			return StringPool.BLANK;
+			return _blankFunction;
 		}
 
 		int childMessagesCount = _mbMessageLocalService.getChildMessagesCount(
 			message.getParentMessageId(), WorkflowConstants.STATUS_APPROVED);
 
 		if (childMessagesCount == 1) {
-			return StringPool.BLANK;
+			return _blankFunction;
 		}
 
 		List<MBMessage> childMessages = _mbMessageLocalService.getChildMessages(
@@ -170,50 +189,59 @@ public class MBMessageNotificationTemplateHelper {
 			childMessagesCount - numberOfMessages - 1, childMessagesCount - 1);
 
 		if (ListUtil.isEmpty(childMessages)) {
-			return StringPool.BLANK;
+			return _blankFunction;
 		}
 
 		String quoteMark = _getQuote(numberOfMessagesByParentMessageId + 1);
 
-		StringBundler sb = new StringBundler(childMessages.size() + 2);
+		List<String> childMessageBodies = TransformUtil.transform(
+			childMessages,
+			childMessage -> getMessageBody(childMessage, quoteMark));
 
-		sb.append(_getMarkupElement(MarkupElement.START_SIBLING));
+		return locale -> {
+			StringBundler sb = new StringBundler(childMessages.size() + 2);
 
-		for (MBMessage childMessage : childMessages) {
-			sb.append(
-				StringBundler.concat(
-					_getMarkupElement(MarkupElement.START_MESSAGE_SIBLING),
-					_getMarkupElement(MarkupElement.START_USER_SIBLING),
-					_getUserName(childMessage, quoteMark),
-					_getMarkupElement(MarkupElement.END),
-					_getMarkupElement(MarkupElement.START_BODY_SIBLING),
-					getMessageBody(childMessage, quoteMark),
-					_getMarkupElement(MarkupElement.END),
-					_getMarkupElement(MarkupElement.END)));
-		}
+			sb.append(_getMarkupElement(MarkupElement.START_SIBLING));
 
-		sb.append(_getMarkupElement(MarkupElement.END));
+			for (int i = 0; i < childMessages.size(); i++) {
+				sb.append(
+					StringBundler.concat(
+						_getMarkupElement(MarkupElement.START_MESSAGE_SIBLING),
+						_getMarkupElement(MarkupElement.START_USER_SIBLING),
+						_getUserName(locale, childMessages.get(i), quoteMark),
+						_getMarkupElement(MarkupElement.END),
+						_getMarkupElement(MarkupElement.START_BODY_SIBLING),
+						childMessageBodies.get(i),
+						_getMarkupElement(MarkupElement.END),
+						_getMarkupElement(MarkupElement.END)));
+			}
 
-		return sb.toString();
+			sb.append(_getMarkupElement(MarkupElement.END));
+
+			return sb.toString();
+		};
 	}
 
-	public String renderRootMessage(MBMessage message) throws PortalException {
+	public Function<Locale, String> renderRootMessage(MBMessage message)
+		throws PortalException {
+
 		if (message.getParentMessageId() ==
 				MBMessageConstants.DEFAULT_PARENT_MESSAGE_ID) {
 
-			return StringPool.BLANK;
+			return _blankFunction;
 		}
 
 		MBMessage rootMessage = _mbMessageLocalService.getMessage(
 			message.getRootMessageId());
 
-		return StringBundler.concat(
+		String rootMessageBody = getMessageBody(rootMessage, _getQuoteMark());
+
+		return locale -> StringBundler.concat(
 			_getMarkupElement(MarkupElement.START_ROOT),
 			_getMarkupElement(MarkupElement.START_USER_ROOT),
-			_getUserName(rootMessage, _getQuoteMark()),
+			_getUserName(locale, rootMessage, _getQuoteMark()),
 			_getMarkupElement(MarkupElement.END),
-			_getMarkupElement(MarkupElement.START_BODY_ROOT),
-			getMessageBody(rootMessage, _getQuoteMark()),
+			_getMarkupElement(MarkupElement.START_BODY_ROOT), rootMessageBody,
 			_getMarkupElement(MarkupElement.END),
 			_getMarkupElement(MarkupElement.END));
 	}
@@ -266,18 +294,29 @@ public class MBMessageNotificationTemplateHelper {
 		return sb.toString();
 	}
 
-	private String _getUserName(MBMessage message, String quoteMark) {
-		if (!_htmlFormat) {
-			return _getQuotedMessage(false, message.getUserName(), quoteMark);
+	private String _getUserName(
+		Locale locale, MBMessage message, String quoteMark) {
+
+		String userName = message.getUserName();
+
+		if (message.isAnonymous()) {
+			userName = LanguageUtil.get(locale, "anonymous");
 		}
 
-		return message.getUserName() + "<br />";
+		if (!_htmlFormat) {
+			return _getQuotedMessage(false, userName, quoteMark);
+		}
+
+		return HtmlUtil.escape(userName) + "<br />";
 	}
 
 	private static final String _QUOTE_MARK = StringPool.GREATER_THAN;
 
 	private static final Log _log = LogFactoryUtil.getLog(
 		MBMessageNotificationTemplateHelper.class);
+
+	private static final Function<Locale, String> _blankFunction =
+		locale -> StringPool.BLANK;
 
 	private final boolean _htmlFormat;
 	private final Map<MarkupElement, String> _markupElements =
