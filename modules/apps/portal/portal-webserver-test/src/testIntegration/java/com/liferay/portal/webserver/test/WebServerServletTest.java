@@ -13,6 +13,7 @@ import com.liferay.document.library.kernel.model.DLFolder;
 import com.liferay.document.library.kernel.model.DLFolderConstants;
 import com.liferay.document.library.kernel.model.DLVersionNumberIncrease;
 import com.liferay.document.library.kernel.service.DLAppLocalService;
+import com.liferay.document.library.kernel.service.DLTrashLocalService;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.configuration.test.util.ConfigurationTemporarySwapper;
@@ -80,7 +81,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.awt.image.BufferedImage;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.Assert;
 import org.junit.Before;
@@ -499,12 +502,15 @@ public class WebServerServletTest {
 	}
 
 	@Test
+	@TestInfo("LPD-121653")
 	public void testService() throws Exception {
 		_testServiceGroupIdUUID("html", ContentTypes.TEXT_HTML);
 		_testServiceGroupIdUUID("html", ContentTypes.TEXT_PLAIN);
 		_testServiceGroupIdUUID("html", "video/mp4");
 		_testServicePortletFileEntry(ContentTypes.IMAGE_PNG);
 		_testServicePortletFileEntry(ContentTypes.TEXT_HTML);
+		_testServicePortletFileEntryInTrash();
+		_testServicePortletFileEntryWithoutDownloadPermission();
 		_testServiceWithoutTrailingSlash("/documents");
 		_testServiceWithoutTrailingSlash("/image");
 	}
@@ -771,6 +777,21 @@ public class WebServerServletTest {
 		}
 	}
 
+	private void _assertServicePortletFileEntry(
+			int expectedStatus, FileEntry fileEntry,
+			Map<String, String> parameters)
+		throws Exception {
+
+		MockHttpServletResponse mockHttpServletResponse = _service(
+			parameters,
+			StringBundler.concat(
+				"/portlet_file_entry/", fileEntry.getGroupId(), "/",
+				fileEntry.getFileName(), "/", fileEntry.getUuid()));
+
+		Assert.assertEquals(
+			expectedStatus, mockHttpServletResponse.getStatus());
+	}
+
 	private MockHttpServletRequest _createImageMockHttpServletRequest(
 		long imageId) {
 
@@ -943,6 +964,26 @@ public class WebServerServletTest {
 			},
 			mockHttpServletRequest, mockHttpServletResponse, user,
 			_group.getGroupId(), folder.getFolderId(), title);
+
+		return mockHttpServletResponse;
+	}
+
+	private MockHttpServletResponse _service(
+			Map<String, String> parameters, String requestURI)
+		throws Exception {
+
+		MockHttpServletRequest mockHttpServletRequest =
+			new MockHttpServletRequest();
+
+		mockHttpServletRequest.setAttribute(WebKeys.USER, _user);
+		mockHttpServletRequest.setParameters(parameters);
+		mockHttpServletRequest.setRequestURI(requestURI);
+
+		MockHttpServletResponse mockHttpServletResponse =
+			new MockHttpServletResponse();
+
+		_webServerServlet.service(
+			mockHttpServletRequest, mockHttpServletResponse);
 
 		return mockHttpServletResponse;
 	}
@@ -1434,6 +1475,61 @@ public class WebServerServletTest {
 				fileEntry.getUuid()));
 	}
 
+	private void _testServicePortletFileEntryInTrash() throws Exception {
+		FileEntry fileEntry = _dlAppLocalService.addFileEntry(
+			null, TestPropsValues.getUserId(), _group.getGroupId(),
+			DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+			RandomTestUtil.randomString() + ".txt", ContentTypes.TEXT_PLAIN,
+			TestDataConstants.TEST_BYTE_ARRAY, null, null, null,
+			ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
+
+		_assertServicePortletFileEntry(
+			HttpServletResponse.SC_OK, fileEntry, Collections.emptyMap());
+
+		_dlTrashLocalService.moveFileEntryToTrash(
+			TestPropsValues.getUserId(), fileEntry.getRepositoryId(),
+			fileEntry.getFileEntryId());
+
+		_assertServicePortletFileEntry(
+			HttpServletResponse.SC_NOT_FOUND, fileEntry,
+			Collections.singletonMap(
+				"status", String.valueOf(WorkflowConstants.STATUS_IN_TRASH)));
+	}
+
+	private void _testServicePortletFileEntryWithoutDownloadPermission()
+		throws Exception {
+
+		FileEntry fileEntry = _dlAppLocalService.addFileEntry(
+			null, TestPropsValues.getUserId(), _group.getGroupId(),
+			DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+			RandomTestUtil.randomString() + ".txt", ContentTypes.TEXT_PLAIN,
+			TestDataConstants.TEST_BYTE_ARRAY, null, null, null,
+			ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
+
+		_assertServicePortletFileEntry(
+			HttpServletResponse.SC_OK, fileEntry, Collections.emptyMap());
+
+		_removeResourcePermission(
+			fileEntry.getFileEntryId(), RoleConstants.GUEST,
+			ActionKeys.DOWNLOAD);
+
+		_assertServicePortletFileEntry(
+			HttpServletResponse.SC_NOT_FOUND, fileEntry,
+			Collections.emptyMap());
+		_assertServicePortletFileEntry(
+			HttpServletResponse.SC_NOT_FOUND, fileEntry,
+			Collections.singletonMap("imagePreview", "1"));
+
+		fileEntry = _addFileEntry();
+
+		_removeResourcePermission(
+			fileEntry.getFileEntryId(), RoleConstants.GUEST,
+			ActionKeys.DOWNLOAD);
+
+		_assertServicePortletFileEntry(
+			HttpServletResponse.SC_OK, fileEntry, Collections.emptyMap());
+	}
+
 	private void _testServiceWithoutTrailingSlash(String servletPath)
 		throws Exception {
 
@@ -1460,6 +1556,9 @@ public class WebServerServletTest {
 
 	@Inject
 	private DLAppLocalService _dlAppLocalService;
+
+	@Inject
+	private DLTrashLocalService _dlTrashLocalService;
 
 	@DeleteAfterTestRun
 	private Group _group;

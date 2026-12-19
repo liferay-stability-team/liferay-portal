@@ -1400,6 +1400,12 @@ public class WebServerServlet extends HttpServlet {
 			return;
 		}
 
+		if (fileEntry.isDefaultRepository()) {
+			_checkFileEntry(ActionKeys.DOWNLOAD, fileEntry, httpServletRequest);
+			_checkFileVersion(fileEntry.getFileVersion(), httpServletRequest);
+			_checkPortletPermission(fileEntry, httpServletRequest);
+		}
+
 		String fileName = HttpComponentsUtil.decodeURL(
 			HtmlUtil.escape(pathArray[2]));
 
@@ -1697,6 +1703,15 @@ public class WebServerServlet extends HttpServlet {
 			FileEntry fileEntry, HttpServletRequest httpServletRequest)
 		throws Exception {
 
+		_checkFileEntry(
+			_getActionId(httpServletRequest), fileEntry, httpServletRequest);
+	}
+
+	private void _checkFileEntry(
+			String actionId, FileEntry fileEntry,
+			HttpServletRequest httpServletRequest)
+		throws Exception {
+
 		if (fileEntry == null) {
 			return;
 		}
@@ -1712,8 +1727,7 @@ public class WebServerServlet extends HttpServlet {
 
 		try {
 			fileEntryModelResourcePermission.check(
-				permissionChecker, fileEntry.getFileEntryId(),
-				_getActionId(httpServletRequest));
+				permissionChecker, fileEntry.getFileEntryId(), actionId);
 		}
 		catch (PortalException portalException) {
 			User user = permissionChecker.getUser();
@@ -1838,6 +1852,35 @@ public class WebServerServlet extends HttpServlet {
 		}
 	}
 
+	private void _checkPortletPermission(
+			FileEntry fileEntry, HttpServletRequest httpServletRequest)
+		throws Exception {
+
+		String portletId = _getPortletId(fileEntry, httpServletRequest);
+
+		if (portletId == null) {
+			return;
+		}
+
+		PermissionChecker permissionChecker =
+			PermissionThreadLocal.getPermissionChecker();
+
+		Group group = GroupLocalServiceUtil.getGroup(fileEntry.getGroupId());
+
+		if (group.isStagingGroup()) {
+			GroupPermissionUtil.check(
+				permissionChecker, fileEntry.getGroupId(),
+				ActionKeys.VIEW_STAGING);
+		}
+		else if (!PortletPermissionUtil.hasControlPanelAccessPermission(
+					permissionChecker, fileEntry.getGroupId(), portletId)) {
+
+			throw new PrincipalException.MustHavePermission(
+				permissionChecker, FileEntry.class.getName(),
+				fileEntry.getFileEntryId(), ActionKeys.ACCESS_IN_CONTROL_PANEL);
+		}
+	}
+
 	private void _checkResourcePermission(
 			HttpServletRequest httpServletRequest,
 			HttpServletResponse httpServletResponse)
@@ -1861,33 +1904,9 @@ public class WebServerServlet extends HttpServlet {
 
 			// Check for sendFile
 
-			FileEntry fileEntry = _getFileEntry(pathArray, httpServletRequest);
-
-			String portletId = _getPortletId(fileEntry, httpServletRequest);
-
-			if (portletId == null) {
-				return;
-			}
-
-			PermissionChecker permissionChecker =
-				PermissionThreadLocal.getPermissionChecker();
-
-			Group group = GroupLocalServiceUtil.getGroup(
-				fileEntry.getGroupId());
-
-			if (group.isStagingGroup()) {
-				GroupPermissionUtil.check(
-					permissionChecker, fileEntry.getGroupId(),
-					ActionKeys.VIEW_STAGING);
-			}
-			else if (!PortletPermissionUtil.hasControlPanelAccessPermission(
-						permissionChecker, fileEntry.getGroupId(), portletId)) {
-
-				throw new PrincipalException.MustHavePermission(
-					permissionChecker, FileEntry.class.getName(),
-					fileEntry.getFileEntryId(),
-					ActionKeys.ACCESS_IN_CONTROL_PANEL);
-			}
+			_checkPortletPermission(
+				_getFileEntry(pathArray, httpServletRequest),
+				httpServletRequest);
 		}
 	}
 
