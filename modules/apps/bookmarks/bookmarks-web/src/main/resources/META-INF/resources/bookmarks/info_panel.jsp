@@ -12,7 +12,7 @@ List<BookmarksFolder> folders = (List<BookmarksFolder>)request.getAttribute(Book
 List<BookmarksEntry> entries = (List<BookmarksEntry>)request.getAttribute(BookmarksWebKeys.BOOKMARKS_ENTRIES);
 
 if (ListUtil.isEmpty(folders) && ListUtil.isEmpty(entries)) {
-	long folderId = GetterUtil.getLong((String)request.getAttribute("view.jsp-folderId"), ParamUtil.getLong(request, "folderId"));
+	long folderId = GetterUtil.getLong((String)request.getAttribute("view.jsp-folderId"));
 
 	folders = new ArrayList<BookmarksFolder>();
 
