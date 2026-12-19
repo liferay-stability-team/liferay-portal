@@ -7,6 +7,7 @@ package com.liferay.headless.delivery.resource.v1_0.test;
 
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
 import com.liferay.asset.kernel.model.AssetCategory;
+import com.liferay.headless.delivery.client.dto.v1_0.Creator;
 import com.liferay.headless.delivery.client.dto.v1_0.MessageBoardThread;
 import com.liferay.headless.delivery.client.pagination.Page;
 import com.liferay.headless.delivery.client.pagination.Pagination;
@@ -17,6 +18,7 @@ import com.liferay.message.boards.model.MBCategory;
 import com.liferay.message.boards.model.MBMessage;
 import com.liferay.message.boards.model.MBThread;
 import com.liferay.message.boards.service.MBCategoryLocalServiceUtil;
+import com.liferay.message.boards.service.MBMessageLocalServiceUtil;
 import com.liferay.message.boards.service.MBThreadLocalServiceUtil;
 import com.liferay.portal.kernel.json.JSONObject;
 import com.liferay.portal.kernel.json.JSONUtil;
@@ -98,6 +100,7 @@ public class MessageBoardThreadResourceTest
 		super.testGetMessageBoardThread();
 
 		_testGetMessageBoardThreadTaxonomyCategoryBriefsWithoutViewPermission();
+		_testGetMessageBoardThreadWithAnonymousRootMessage();
 
 		MessageBoardThread messageBoardThread =
 			testGetMessageBoardThread_addMessageBoardThread();
@@ -359,6 +362,41 @@ public class MessageBoardThreadResourceTest
 		TaxonomyCategoryTestUtil.assertTaxonomyCategoryBriefs(
 			new AssetCategory[] {assetCategory},
 			messageBoardThread.getTaxonomyCategoryBriefs());
+	}
+
+	private void _testGetMessageBoardThreadWithAnonymousRootMessage()
+		throws Exception {
+
+		MessageBoardThread messageBoardThread =
+			testGetMessageBoardThread_addMessageBoardThread();
+
+		Creator creator = messageBoardThread.getCreator();
+
+		Assert.assertNotNull(creator);
+
+		MBMessage mbMessage = MBMessageLocalServiceUtil.getMessage(
+			messageBoardThread.getMessageBoardRootMessageId());
+
+		mbMessage.setAnonymous(true);
+
+		MBMessageLocalServiceUtil.updateMBMessage(mbMessage);
+
+		messageBoardThread = messageBoardThreadResource.getMessageBoardThread(
+			messageBoardThread.getId());
+
+		Assert.assertNull(messageBoardThread.getCreator());
+
+		Page<MessageBoardThread> messageBoardThreadsPage =
+			messageBoardThreadResource.getSiteMessageBoardThreadsPage(
+				testGroup.getGroupId(), null, null, null,
+				"creatorId eq " + creator.getId(), Pagination.of(1, 10), null);
+
+		for (MessageBoardThread curMessageBoardThread :
+				messageBoardThreadsPage.getItems()) {
+
+			Assert.assertNotEquals(
+				messageBoardThread.getId(), curMessageBoardThread.getId());
+		}
 	}
 
 	private MBCategory _mbCategory;
