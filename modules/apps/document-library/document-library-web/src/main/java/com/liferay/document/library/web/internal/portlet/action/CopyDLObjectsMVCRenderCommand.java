@@ -7,6 +7,7 @@ package com.liferay.document.library.web.internal.portlet.action;
 
 import com.liferay.document.library.configuration.DLSizeLimitConfigurationProvider;
 import com.liferay.document.library.constants.DLPortletKeys;
+import com.liferay.document.library.kernel.exception.NoSuchFileShortcutException;
 import com.liferay.document.library.kernel.model.DLFileEntry;
 import com.liferay.document.library.kernel.model.DLFileShortcut;
 import com.liferay.document.library.kernel.model.DLFolder;
@@ -19,6 +20,10 @@ import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.language.Language;
 import com.liferay.portal.kernel.portlet.bridges.mvc.MVCRenderCommand;
 import com.liferay.portal.kernel.portlet.bridges.mvc.constants.MVCRenderConstants;
+import com.liferay.portal.kernel.security.auth.PrincipalException;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
+import com.liferay.portal.kernel.security.permission.PermissionChecker;
+import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
 import com.liferay.portal.kernel.servlet.SessionErrors;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
 import com.liferay.portal.kernel.util.ParamUtil;
@@ -59,8 +64,12 @@ public class CopyDLObjectsMVCRenderCommand implements MVCRenderCommand {
 		throws PortletException {
 
 		try {
+			ThemeDisplay themeDisplay =
+				(ThemeDisplay)renderRequest.getAttribute(WebKeys.THEME_DISPLAY);
+
 			long size = _getDLObjectsSize(
-				ParamUtil.getLongValues(renderRequest, "dlObjectIds"));
+				ParamUtil.getLongValues(renderRequest, "dlObjectIds"),
+				themeDisplay.getPermissionChecker());
 
 			_validateDLObjectsSize(renderRequest, size);
 
@@ -68,8 +77,7 @@ public class CopyDLObjectsMVCRenderCommand implements MVCRenderCommand {
 				new CopyDLObjectsDisplayContext(
 					_portal.getHttpServletRequest(renderRequest),
 					_portal.getLiferayPortletResponse(renderResponse), size,
-					(ThemeDisplay)renderRequest.getAttribute(
-						WebKeys.THEME_DISPLAY));
+					themeDisplay);
 
 			renderRequest.setAttribute(
 				CopyDLObjectsDisplayContext.class.getName(),
@@ -93,12 +101,20 @@ public class CopyDLObjectsMVCRenderCommand implements MVCRenderCommand {
 
 			return MVCRenderConstants.MVC_PATH_VALUE_SKIP_DISPATCH;
 		}
+		catch (NoSuchFileShortcutException | PrincipalException exception) {
+			SessionErrors.add(renderRequest, exception.getClass());
+
+			return "/document_library/error.jsp";
+		}
 		catch (PortalException portalException) {
 			throw new PortletException(portalException);
 		}
 	}
 
-	private long _getDLObjectsSize(long[] dlObjectIds) throws PortalException {
+	private long _getDLObjectsSize(
+			long[] dlObjectIds, PermissionChecker permissionChecker)
+		throws PortalException {
+
 		long size = 0;
 
 		for (long dlObjectId : dlObjectIds) {
@@ -106,6 +122,9 @@ public class CopyDLObjectsMVCRenderCommand implements MVCRenderCommand {
 				dlObjectId);
 
 			if (dlFileEntry != null) {
+				_dlFileEntryModelResourcePermission.check(
+					permissionChecker, dlFileEntry, ActionKeys.VIEW);
+
 				size += dlFileEntry.getSize();
 
 				continue;
@@ -114,6 +133,9 @@ public class CopyDLObjectsMVCRenderCommand implements MVCRenderCommand {
 			DLFolder dlFolder = _dlFolderLocalService.fetchDLFolder(dlObjectId);
 
 			if (dlFolder != null) {
+				_dlFolderModelResourcePermission.check(
+					permissionChecker, dlFolder, ActionKeys.VIEW);
+
 				size += _dlFolderLocalService.getFolderSize(
 					dlFolder.getCompanyId(), dlFolder.getGroupId(),
 					dlFolder.getTreePath());
@@ -124,8 +146,14 @@ public class CopyDLObjectsMVCRenderCommand implements MVCRenderCommand {
 			DLFileShortcut dlFileShortcut =
 				_dlFileShortcutLocalService.getDLFileShortcut(dlObjectId);
 
+			_dlFileShortcutModelResourcePermission.check(
+				permissionChecker, dlFileShortcut, ActionKeys.VIEW);
+
 			DLFileEntry toDLFileEntry = _dlFileEntryLocalService.getDLFileEntry(
 				dlFileShortcut.getToFileEntryId());
+
+			_dlFileEntryModelResourcePermission.check(
+				permissionChecker, toDLFileEntry, ActionKeys.VIEW);
 
 			size += toDLFileEntry.getSize();
 		}
@@ -186,11 +214,28 @@ public class CopyDLObjectsMVCRenderCommand implements MVCRenderCommand {
 	@Reference
 	private DLFileEntryLocalService _dlFileEntryLocalService;
 
+	@Reference(
+		target = "(model.class.name=com.liferay.document.library.kernel.model.DLFileEntry)"
+	)
+	private ModelResourcePermission<DLFileEntry>
+		_dlFileEntryModelResourcePermission;
+
 	@Reference
 	private DLFileShortcutLocalService _dlFileShortcutLocalService;
 
+	@Reference(
+		target = "(model.class.name=com.liferay.document.library.kernel.model.DLFileShortcut)"
+	)
+	private ModelResourcePermission<DLFileShortcut>
+		_dlFileShortcutModelResourcePermission;
+
 	@Reference
 	private DLFolderLocalService _dlFolderLocalService;
+
+	@Reference(
+		target = "(model.class.name=com.liferay.document.library.kernel.model.DLFolder)"
+	)
+	private ModelResourcePermission<DLFolder> _dlFolderModelResourcePermission;
 
 	@Reference
 	private DLSizeLimitConfigurationProvider _dlSizeLimitConfigurationProvider;

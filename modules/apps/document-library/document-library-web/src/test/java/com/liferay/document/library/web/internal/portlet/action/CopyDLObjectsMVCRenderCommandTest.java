@@ -11,8 +11,14 @@ import com.liferay.document.library.kernel.service.DLFileEntryLocalService;
 import com.liferay.portal.kernel.language.Language;
 import com.liferay.portal.kernel.language.LanguageUtil;
 import com.liferay.portal.kernel.portlet.bridges.mvc.constants.MVCRenderConstants;
+import com.liferay.portal.kernel.security.auth.PrincipalException;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
+import com.liferay.portal.kernel.security.permission.PermissionChecker;
+import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
+import com.liferay.portal.kernel.servlet.SessionErrors;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
 import com.liferay.portal.kernel.test.TestInfo;
+import com.liferay.portal.kernel.test.portlet.MockLiferayPortletRenderRequest;
 import com.liferay.portal.kernel.test.portlet.MockRenderRequest;
 import com.liferay.portal.kernel.test.portlet.MockRenderResponse;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
@@ -60,6 +66,10 @@ public class CopyDLObjectsMVCRenderCommandTest {
 			_copyDLObjectsMVCRenderCommand, "_dlFileEntryLocalService",
 			_dlFileEntryLocalService);
 		ReflectionTestUtil.setFieldValue(
+			_copyDLObjectsMVCRenderCommand,
+			"_dlFileEntryModelResourcePermission",
+			_dlFileEntryModelResourcePermission);
+		ReflectionTestUtil.setFieldValue(
 			_copyDLObjectsMVCRenderCommand, "_dlSizeLimitConfigurationProvider",
 			_dlSizeLimitConfigurationProvider);
 		ReflectionTestUtil.setFieldValue(
@@ -67,10 +77,8 @@ public class CopyDLObjectsMVCRenderCommandTest {
 		ReflectionTestUtil.setFieldValue(
 			_copyDLObjectsMVCRenderCommand, "_portal", _portal);
 
-		DLFileEntry dlFileEntry = Mockito.mock(DLFileEntry.class);
-
 		Mockito.when(
-			dlFileEntry.getSize()
+			_dlFileEntry.getSize()
 		).thenReturn(
 			2L
 		);
@@ -78,7 +86,7 @@ public class CopyDLObjectsMVCRenderCommandTest {
 		Mockito.when(
 			_dlFileEntryLocalService.fetchDLFileEntry(_DL_OBJECT_ID)
 		).thenReturn(
-			dlFileEntry
+			_dlFileEntry
 		);
 
 		Mockito.when(
@@ -108,8 +116,10 @@ public class CopyDLObjectsMVCRenderCommandTest {
 	}
 
 	@Test
-	@TestInfo("LPD-106193")
+	@TestInfo({"LPD-106193", "LPD-121168"})
 	public void testRender() throws Exception {
+		_testRenderWithoutViewPermission();
+
 		String redirect = RandomTestUtil.randomString();
 
 		MockHttpServletResponse mockHttpServletResponse = _render(redirect);
@@ -154,12 +164,61 @@ public class CopyDLObjectsMVCRenderCommandTest {
 		return mockHttpServletResponse;
 	}
 
+	private void _testRenderWithoutViewPermission() throws Exception {
+		ThemeDisplay themeDisplay = Mockito.mock(ThemeDisplay.class);
+
+		PermissionChecker permissionChecker = Mockito.mock(
+			PermissionChecker.class);
+
+		Mockito.doThrow(
+			new PrincipalException()
+		).when(
+			_dlFileEntryModelResourcePermission
+		).check(
+			permissionChecker, _dlFileEntry, ActionKeys.VIEW
+		);
+
+		Mockito.when(
+			themeDisplay.getPermissionChecker()
+		).thenReturn(
+			permissionChecker
+		);
+
+		MockLiferayPortletRenderRequest mockLiferayPortletRenderRequest =
+			new MockLiferayPortletRenderRequest();
+
+		mockLiferayPortletRenderRequest.setAttribute(
+			WebKeys.THEME_DISPLAY, themeDisplay);
+
+		Mockito.when(
+			_portal.getLiferayPortletRequest(mockLiferayPortletRenderRequest)
+		).thenReturn(
+			mockLiferayPortletRenderRequest
+		);
+
+		Assert.assertEquals(
+			"/document_library/error.jsp",
+			_copyDLObjectsMVCRenderCommand.render(
+				mockLiferayPortletRenderRequest, new MockRenderResponse()));
+		Assert.assertTrue(
+			SessionErrors.contains(
+				mockLiferayPortletRenderRequest, PrincipalException.class));
+
+		Mockito.verify(
+			_dlFileEntry, Mockito.never()
+		).getSize();
+	}
+
 	private static final long _DL_OBJECT_ID = RandomTestUtil.randomLong();
 
 	private final CopyDLObjectsMVCRenderCommand _copyDLObjectsMVCRenderCommand =
 		new CopyDLObjectsMVCRenderCommand();
+	private final DLFileEntry _dlFileEntry = Mockito.mock(DLFileEntry.class);
 	private final DLFileEntryLocalService _dlFileEntryLocalService =
 		Mockito.mock(DLFileEntryLocalService.class);
+	private final ModelResourcePermission<DLFileEntry>
+		_dlFileEntryModelResourcePermission = Mockito.mock(
+			ModelResourcePermission.class);
 	private final DLSizeLimitConfigurationProvider
 		_dlSizeLimitConfigurationProvider = Mockito.mock(
 			DLSizeLimitConfigurationProvider.class);
