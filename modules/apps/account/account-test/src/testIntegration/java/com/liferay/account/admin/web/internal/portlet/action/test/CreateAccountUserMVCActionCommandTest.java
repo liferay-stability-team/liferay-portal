@@ -6,12 +6,16 @@
 package com.liferay.account.admin.web.internal.portlet.action.test;
 
 import com.liferay.account.constants.AccountPortletKeys;
+import com.liferay.account.constants.AccountTicketConstants;
+import com.liferay.account.model.AccountEntry;
+import com.liferay.account.service.test.util.AccountEntryTestUtil;
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
 import com.liferay.document.library.kernel.model.DLFileEntry;
 import com.liferay.document.library.kernel.model.DLFolderConstants;
 import com.liferay.document.library.kernel.service.DLAppLocalService;
 import com.liferay.document.library.test.util.DLTestUtil;
 import com.liferay.layout.test.util.LayoutTestUtil;
+import com.liferay.portal.kernel.json.JSONUtil;
 import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
@@ -33,6 +37,8 @@ import com.liferay.portal.kernel.service.ResourcePermissionLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.TicketLocalService;
 import com.liferay.portal.kernel.service.UserLocalService;
+import com.liferay.portal.kernel.servlet.SessionErrors;
+import com.liferay.portal.kernel.servlet.SessionMessages;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
 import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.portlet.MockLiferayPortletActionRequest;
@@ -100,7 +106,7 @@ public class CreateAccountUserMVCActionCommandTest {
 	}
 
 	@Test
-	@TestInfo("LPD-48130")
+	@TestInfo({"LPD-48130", "LPD-120840"})
 	public void testDoTransactionalCommand() throws Exception {
 		String emailAddress =
 			StringUtil.toLowerCase(RandomTestUtil.randomString()) +
@@ -123,6 +129,21 @@ public class CreateAccountUserMVCActionCommandTest {
 			_classNameLocalService.getClassNameId(Group.class.getName()),
 			_group.getGroupId(), _group.getGroupId(), true,
 			Arrays.asList(SharingEntryAction.VIEW), null, serviceContext);
+
+		Group group = GroupTestUtil.addGroup();
+
+		Ticket otherTicket = _ticketLocalService.addTicket(
+			_company.getCompanyId(), Group.class.getName(), group.getGroupId(),
+			TicketConstants.TYPE_INVITE_COLLABORATOR, emailAddress, null,
+			new Date(System.currentTimeMillis() + TimeUnit.HOURS.toMillis(48)),
+			new ServiceContext());
+
+		SharingEntry otherSharingEntry =
+			_sharingEntryLocalService.addSharingEntry(
+				null, TestPropsValues.getUserId(), otherTicket.getTicketId(), 0,
+				0, _classNameLocalService.getClassNameId(Group.class.getName()),
+				group.getGroupId(), group.getGroupId(), true,
+				Arrays.asList(SharingEntryAction.VIEW), null, serviceContext);
 
 		MockLiferayPortletActionRequest mockLiferayPortletActionRequest =
 			_getMockLiferayPortletActionRequest();
@@ -162,7 +183,21 @@ public class CreateAccountUserMVCActionCommandTest {
 		Assert.assertEquals(0, sharingEntry.getToTicketId());
 		Assert.assertEquals(user.getUserId(), sharingEntry.getToUserId());
 
+		Assert.assertTrue(user.isEmailAddressVerified());
+		Assert.assertNull(
+			_ticketLocalService.fetchTicket(otherTicket.getTicketId()));
+
+		otherSharingEntry = _sharingEntryLocalService.fetchSharingEntry(
+			otherSharingEntry.getSharingEntryId());
+
+		Assert.assertEquals(0, otherSharingEntry.getToTicketId());
+		Assert.assertEquals(user.getUserId(), otherSharingEntry.getToUserId());
+
 		_userLocalService.deleteUser(user);
+
+		_testDoTransactionalCommandWithExistingUser();
+
+		_testDoTransactionalCommandWithUserInvitationTicket();
 	}
 
 	@Test
@@ -258,8 +293,39 @@ public class CreateAccountUserMVCActionCommandTest {
 		Assert.assertNotEquals(0, user.getPortraitId());
 	}
 
+	private Ticket _addInviteCollaboratorTicket(String emailAddress) {
+		return _ticketLocalService.addTicket(
+			_company.getCompanyId(), Group.class.getName(), _group.getGroupId(),
+			TicketConstants.TYPE_INVITE_COLLABORATOR, emailAddress, null,
+			new Date(System.currentTimeMillis() + TimeUnit.HOURS.toMillis(48)),
+			new ServiceContext());
+	}
+
+	private SharingEntry _addTicketSharingEntry(Ticket ticket)
+		throws Exception {
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext(
+				_group.getGroupId(), TestPropsValues.getUserId());
+
+		serviceContext.setRequest(new MockHttpServletRequest());
+
+		return _sharingEntryLocalService.addSharingEntry(
+			null, TestPropsValues.getUserId(), ticket.getTicketId(), 0, 0,
+			_classNameLocalService.getClassNameId(Group.class.getName()),
+			_group.getGroupId(), _group.getGroupId(), true,
+			Arrays.asList(SharingEntryAction.VIEW), null, serviceContext);
+	}
+
 	private MockLiferayPortletActionRequest
 			_getMockLiferayPortletActionRequest()
+		throws Exception {
+
+		return _getMockLiferayPortletActionRequest(_getThemeDisplay());
+	}
+
+	private MockLiferayPortletActionRequest _getMockLiferayPortletActionRequest(
+			ThemeDisplay themeDisplay)
 		throws Exception {
 
 		MockLiferayPortletActionRequest mockLiferayPortletActionRequest =
@@ -268,11 +334,23 @@ public class CreateAccountUserMVCActionCommandTest {
 		mockLiferayPortletActionRequest.setAttribute(
 			WebKeys.PORTLET_ID, AccountPortletKeys.ACCOUNT_USERS_REGISTRATION);
 		mockLiferayPortletActionRequest.setAttribute(
-			WebKeys.THEME_DISPLAY, _getThemeDisplay());
+			WebKeys.THEME_DISPLAY, themeDisplay);
 		mockLiferayPortletActionRequest.setPortletSession(
 			new MockPortletSession());
 
 		return mockLiferayPortletActionRequest;
+	}
+
+	private MockLiferayPortletActionRequest _getMockLiferayPortletActionRequest(
+			User user)
+		throws Exception {
+
+		ThemeDisplay themeDisplay = _getThemeDisplay();
+
+		themeDisplay.setSignedIn(true);
+		themeDisplay.setUser(user);
+
+		return _getMockLiferayPortletActionRequest(themeDisplay);
 	}
 
 	private ThemeDisplay _getThemeDisplay() throws Exception {
@@ -291,6 +369,132 @@ public class CreateAccountUserMVCActionCommandTest {
 		themeDisplay.setUser(TestPropsValues.getUser());
 
 		return themeDisplay;
+	}
+
+	private void _testDoTransactionalCommandWithExistingUser()
+		throws Exception {
+
+		User user = UserTestUtil.addUser();
+
+		Ticket ticket = _addInviteCollaboratorTicket(user.getEmailAddress());
+
+		SharingEntry sharingEntry = _addTicketSharingEntry(ticket);
+
+		MockLiferayPortletActionRequest mockLiferayPortletActionRequest =
+			_getMockLiferayPortletActionRequest(UserTestUtil.addUser());
+
+		mockLiferayPortletActionRequest.setParameter(
+			"ticketKey", ticket.getKey());
+
+		ReflectionTestUtil.invoke(
+			_mvcActionCommand, "doTransactionalCommand",
+			new Class<?>[] {ActionRequest.class, ActionResponse.class},
+			mockLiferayPortletActionRequest,
+			new MockLiferayPortletActionResponse());
+
+		Assert.assertTrue(
+			SessionErrors.contains(
+				mockLiferayPortletActionRequest, PrincipalException.class));
+
+		Assert.assertNotNull(
+			_ticketLocalService.fetchTicket(ticket.getTicketId()));
+
+		sharingEntry = _sharingEntryLocalService.getSharingEntry(
+			sharingEntry.getSharingEntryId());
+
+		Assert.assertEquals(ticket.getTicketId(), sharingEntry.getToTicketId());
+		Assert.assertEquals(0, sharingEntry.getToUserId());
+
+		mockLiferayPortletActionRequest = _getMockLiferayPortletActionRequest(
+			user);
+
+		mockLiferayPortletActionRequest.setParameter(
+			"ticketKey", ticket.getKey());
+
+		ReflectionTestUtil.invoke(
+			_mvcActionCommand, "doTransactionalCommand",
+			new Class<?>[] {ActionRequest.class, ActionResponse.class},
+			mockLiferayPortletActionRequest,
+			new MockLiferayPortletActionResponse());
+
+		Assert.assertNull(
+			_ticketLocalService.fetchTicket(ticket.getTicketId()));
+
+		sharingEntry = _sharingEntryLocalService.getSharingEntry(
+			sharingEntry.getSharingEntryId());
+
+		Assert.assertEquals(0, sharingEntry.getToTicketId());
+		Assert.assertEquals(user.getUserId(), sharingEntry.getToUserId());
+
+		Assert.assertTrue(
+			SessionMessages.contains(
+				mockLiferayPortletActionRequest, "invitationAccepted"));
+
+		user = _userLocalService.getUser(user.getUserId());
+
+		Assert.assertTrue(user.isEmailAddressVerified());
+	}
+
+	private void _testDoTransactionalCommandWithUserInvitationTicket()
+		throws Exception {
+
+		String emailAddress =
+			StringUtil.toLowerCase(RandomTestUtil.randomString()) +
+				"@liferay.com";
+
+		SharingEntry sharingEntry = _addTicketSharingEntry(
+			_addInviteCollaboratorTicket(emailAddress));
+
+		AccountEntry accountEntry = AccountEntryTestUtil.addAccountEntry();
+
+		Ticket ticket = _ticketLocalService.addTicket(
+			_company.getCompanyId(), AccountEntry.class.getName(),
+			accountEntry.getAccountEntryId(),
+			AccountTicketConstants.TYPE_USER_INVITATION, null,
+			JSONUtil.put(
+				"accountRoleIds", new long[0]
+			).put(
+				"emailAddress", emailAddress
+			).toString(),
+			new Date(System.currentTimeMillis() + TimeUnit.HOURS.toMillis(48)),
+			new ServiceContext());
+
+		MockLiferayPortletActionRequest mockLiferayPortletActionRequest =
+			_getMockLiferayPortletActionRequest();
+
+		mockLiferayPortletActionRequest.setParameter(
+			"firstName", RandomTestUtil.randomString());
+		mockLiferayPortletActionRequest.setParameter(
+			"languageId", LocaleUtil.toLanguageId(LocaleUtil.getDefault()));
+		mockLiferayPortletActionRequest.setParameter(
+			"lastName", RandomTestUtil.randomString());
+
+		String password = RandomTestUtil.randomString();
+
+		mockLiferayPortletActionRequest.setParameter("password1", password);
+		mockLiferayPortletActionRequest.setParameter("password2", password);
+
+		mockLiferayPortletActionRequest.setParameter(
+			"screenName", RandomTestUtil.randomString());
+		mockLiferayPortletActionRequest.setParameter(
+			"ticketKey", ticket.getKey());
+
+		ReflectionTestUtil.invoke(
+			_mvcActionCommand, "doTransactionalCommand",
+			new Class<?>[] {ActionRequest.class, ActionResponse.class},
+			mockLiferayPortletActionRequest,
+			new MockLiferayPortletActionResponse());
+
+		User user = _userLocalService.getUserByEmailAddress(
+			_company.getCompanyId(), emailAddress);
+
+		Assert.assertTrue(user.isEmailAddressVerified());
+
+		sharingEntry = _sharingEntryLocalService.getSharingEntry(
+			sharingEntry.getSharingEntryId());
+
+		Assert.assertEquals(0, sharingEntry.getToTicketId());
+		Assert.assertEquals(user.getUserId(), sharingEntry.getToUserId());
 	}
 
 	@Inject
