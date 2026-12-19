@@ -46,12 +46,22 @@ public class LiferayProcessorCapability
 
 	@Override
 	public void cleanUp(FileEntry fileEntry) {
-		DLProcessorHelperUtil.cleanUp(fileEntry);
+		TransactionCallbackUtil.registerCommitCallback(
+			() -> {
+				DLProcessorHelperUtil.cleanUp(fileEntry);
+
+				return null;
+			});
 	}
 
 	@Override
 	public void cleanUp(FileVersion fileVersion) {
-		DLProcessorHelperUtil.cleanUp(fileVersion);
+		TransactionCallbackUtil.registerCommitCallback(
+			() -> {
+				DLProcessorHelperUtil.cleanUp(fileVersion);
+
+				return null;
+			});
 	}
 
 	@Override
