@@ -151,6 +151,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.function.Supplier;
 
 import org.apache.commons.lang.time.StopWatch;
@@ -1149,32 +1153,20 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 	public List<WikiPage> getOrphans(List<WikiPage> pages)
 		throws PortalException {
 
-		List<Map<String, Boolean>> pageTitles = new ArrayList<>();
+		Set<String> linkedTitles = new HashSet<>();
 
 		for (WikiPage page : pages) {
-			pageTitles.add(_getOutgoingLinks(page));
-		}
+			Map<String, Boolean> outgoingLinks = _getOutgoingLinks(page);
 
-		Set<WikiPage> notOrphans = new HashSet<>();
-
-		for (WikiPage page : pages) {
-			for (Map<String, Boolean> pageTitle : pageTitles) {
-				String pageTitleLowerCase = page.getTitle();
-
-				pageTitleLowerCase = StringUtil.toLowerCase(pageTitleLowerCase);
-
-				if (pageTitle.get(pageTitleLowerCase) != null) {
-					notOrphans.add(page);
-
-					break;
-				}
-			}
+			linkedTitles.addAll(outgoingLinks.keySet());
 		}
 
 		List<WikiPage> orphans = new ArrayList<>();
 
 		for (WikiPage page : pages) {
-			if (notOrphans.contains(page)) {
+			if (linkedTitles.contains(
+					StringUtil.toLowerCase(page.getTitle()))) {
+
 				continue;
 			}
 
@@ -2247,6 +2239,8 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 		}
 
 		_portalCache.removeAll();
+
+		_outgoingLinksFutureTasks.clear();
 	}
 
 	private void _deletePageAttachment(long fileEntryId)
@@ -2321,21 +2315,63 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 		Map<String, Boolean> links = (Map<String, Boolean>)_portalCache.get(
 			key);
 
-		if (links == null) {
-			WikiEngine wikiEngine = _wikiEngineRenderer.fetchWikiEngine(
-				page.getFormat());
-
-			if (wikiEngine != null) {
-				links = wikiEngine.getOutgoingLinks(page);
-			}
-			else {
-				links = Collections.emptyMap();
-			}
-
-			_portalCache.put(key, (Serializable)links);
+		if (links != null) {
+			return links;
 		}
 
-		return links;
+		FutureTask<Map<String, Boolean>> futureTask = new FutureTask<>(
+			() -> {
+				Map<String, Boolean> outgoingLinks = Collections.emptyMap();
+
+				WikiEngine wikiEngine = _wikiEngineRenderer.fetchWikiEngine(
+					page.getFormat());
+
+				if (wikiEngine != null) {
+					outgoingLinks = wikiEngine.getOutgoingLinks(page);
+				}
+
+				_portalCache.put(key, (Serializable)outgoingLinks);
+
+				return outgoingLinks;
+			});
+
+		FutureTask<Map<String, Boolean>> outgoingLinksFutureTask =
+			_outgoingLinksFutureTasks.putIfAbsent(key, futureTask);
+
+		if (outgoingLinksFutureTask == null) {
+			outgoingLinksFutureTask = futureTask;
+
+			try {
+				futureTask.run();
+			}
+			finally {
+				_outgoingLinksFutureTasks.remove(key, futureTask);
+			}
+		}
+
+		try {
+			return outgoingLinksFutureTask.get();
+		}
+		catch (ExecutionException executionException) {
+			Throwable throwable = executionException.getCause();
+
+			if (throwable instanceof PageContentException) {
+				throw (PageContentException)throwable;
+			}
+
+			if (throwable instanceof Error) {
+				throw (Error)throwable;
+			}
+
+			throw (RuntimeException)throwable;
+		}
+		catch (InterruptedException interruptedException) {
+			Thread currentThread = Thread.currentThread();
+
+			currentThread.interrupt();
+
+			throw new PageContentException(interruptedException);
+		}
 	}
 
 	private String _getPageURL(WikiPage page, ServiceContext serviceContext)
@@ -2745,6 +2781,8 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 
 		if (WikiCacheThreadLocal.isClearCache()) {
 			_portalCache.removeAll();
+
+			_outgoingLinksFutureTasks.clear();
 		}
 
 		// Workflow
@@ -3433,6 +3471,9 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 
 	@Reference
 	private MultiVMPool _multiVMPool;
+
+	private final ConcurrentMap<String, FutureTask<Map<String, Boolean>>>
+		_outgoingLinksFutureTasks = new ConcurrentHashMap<>();
 
 	@Reference
 	private Portal _portal;
