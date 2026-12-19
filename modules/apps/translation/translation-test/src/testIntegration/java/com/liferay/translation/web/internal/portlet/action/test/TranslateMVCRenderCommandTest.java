@@ -18,12 +18,14 @@ import com.liferay.layout.test.util.LayoutTestUtil;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.model.LayoutSet;
+import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.portlet.bridges.mvc.MVCRenderCommand;
 import com.liferay.portal.kernel.security.permission.PermissionCheckerFactoryUtil;
 import com.liferay.portal.kernel.service.CompanyLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.servlet.PortletServlet;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
+import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.portlet.MockLiferayPortletRenderRequest;
 import com.liferay.portal.kernel.test.portlet.MockLiferayPortletRenderResponse;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
@@ -31,6 +33,7 @@ import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
+import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
 import com.liferay.portal.kernel.util.FileUtil;
 import com.liferay.portal.kernel.util.JavaConstants;
@@ -94,7 +97,9 @@ public class TranslateMVCRenderCommandTest {
 			ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
 
 		MockLiferayPortletRenderRequest mockLiferayPortletRenderRequest =
-			_getMockLiferayPortletRenderRequests(journalArticle);
+			_getMockLiferayPortletRenderRequest(
+				JournalArticle.class.getName(),
+				journalArticle.getResourcePrimKey(), TestPropsValues.getUser());
 
 		_mvcRenderCommand.render(
 			mockLiferayPortletRenderRequest,
@@ -144,6 +149,26 @@ public class TranslateMVCRenderCommandTest {
 			infoFieldSetEntries.toString(), 2, infoFieldSetEntries.size());
 	}
 
+	@Test
+	@TestInfo("LPD-119913")
+	public void testRender() throws Exception {
+		_user = UserTestUtil.addGroupAdminUser(_group);
+
+		Assert.assertEquals(
+			LocaleUtil.toLanguageId(LocaleUtil.US),
+			_getSourceLanguageId(LayoutTestUtil.addTypePortletLayout(_group)));
+
+		_inaccessibleGroup = GroupTestUtil.addGroup();
+
+		Assert.assertEquals(
+			LocaleUtil.toLanguageId(LocaleUtil.US),
+			_getSourceLanguageId(
+				LayoutTestUtil.addTypePortletLayout(_inaccessibleGroup)));
+		Assert.assertNull(
+			_getSourceLanguageId(
+				LayoutTestUtil.addTypePortletLayout(_inaccessibleGroup, true)));
+	}
+
 	private JournalArticle _addJournalArticle() throws Exception {
 		String content = new String(
 			FileUtil.getBytes(
@@ -175,8 +200,8 @@ public class TranslateMVCRenderCommandTest {
 			ddmTemplate.getTemplateKey(), serviceContext);
 	}
 
-	private MockLiferayPortletRenderRequest
-			_getMockLiferayPortletRenderRequests(JournalArticle journalArticle)
+	private MockLiferayPortletRenderRequest _getMockLiferayPortletRenderRequest(
+			String className, long classPK, User user)
 		throws Exception {
 
 		MockLiferayPortletRenderRequest mockLiferayPortletRenderRequest =
@@ -192,15 +217,14 @@ public class TranslateMVCRenderCommandTest {
 		mockLiferayPortletRenderRequest.setAttribute(
 			PortletServlet.PORTLET_SERVLET_REQUEST, mockHttpServletRequest);
 		mockLiferayPortletRenderRequest.setAttribute(
-			WebKeys.THEME_DISPLAY, _getThemeDisplay(mockHttpServletRequest));
+			WebKeys.THEME_DISPLAY,
+			_getThemeDisplay(mockHttpServletRequest, user));
 
 		mockHttpServletRequest.setParameter(
-			"classNameId",
-			String.valueOf(_portal.getClassNameId(JournalArticle.class)));
+			"classNameId", String.valueOf(_portal.getClassNameId(className)));
+		mockHttpServletRequest.setParameter("classPK", String.valueOf(classPK));
 		mockHttpServletRequest.setParameter(
-			"classPK", String.valueOf(journalArticle.getResourcePrimKey()));
-		mockHttpServletRequest.setParameter(
-			"groupId", String.valueOf(journalArticle.getGroupId()));
+			"groupId", String.valueOf(_group.getGroupId()));
 
 		mockLiferayPortletRenderRequest.setParameter(
 			"sourceLanguageId", LocaleUtil.US.toString());
@@ -210,8 +234,24 @@ public class TranslateMVCRenderCommandTest {
 		return mockLiferayPortletRenderRequest;
 	}
 
+	private String _getSourceLanguageId(Layout layout) throws Exception {
+		MockLiferayPortletRenderRequest mockLiferayPortletRenderRequest =
+			_getMockLiferayPortletRenderRequest(
+				Layout.class.getName(), layout.getPlid(), _user);
+
+		_mvcRenderCommand.render(
+			mockLiferayPortletRenderRequest,
+			new MockLiferayPortletRenderResponse());
+
+		return ReflectionTestUtil.invoke(
+			mockLiferayPortletRenderRequest.getAttribute(
+				"com.liferay.translation.web.internal.display.context." +
+					"TranslateDisplayContext"),
+			"getSourceLanguageId", new Class<?>[0]);
+	}
+
 	private ThemeDisplay _getThemeDisplay(
-			MockHttpServletRequest mockHttpServletRequest)
+			MockHttpServletRequest mockHttpServletRequest, User user)
 		throws Exception {
 
 		ThemeDisplay themeDisplay = new ThemeDisplay();
@@ -236,12 +276,12 @@ public class TranslateMVCRenderCommandTest {
 			layoutSet.getTheme(), layoutSet.getColorScheme());
 		themeDisplay.setMainCSSURL("http://test.com");
 		themeDisplay.setPermissionChecker(
-			PermissionCheckerFactoryUtil.create(TestPropsValues.getUser()));
+			PermissionCheckerFactoryUtil.create(user));
 		themeDisplay.setPpid(TranslationPortletKeys.TRANSLATION);
 		themeDisplay.setRequest(mockHttpServletRequest);
 		themeDisplay.setScopeGroupId(_group.getGroupId());
 		themeDisplay.setSiteGroupId(_group.getGroupId());
-		themeDisplay.setUser(TestPropsValues.getUser());
+		themeDisplay.setUser(user);
 
 		return themeDisplay;
 	}
@@ -251,6 +291,9 @@ public class TranslateMVCRenderCommandTest {
 
 	@DeleteAfterTestRun
 	private Group _group;
+
+	@DeleteAfterTestRun
+	private Group _inaccessibleGroup;
 
 	@Inject
 	private JournalArticleLocalService _journalArticleLocalService;
@@ -266,5 +309,8 @@ public class TranslateMVCRenderCommandTest {
 
 	@Inject
 	private TranslationEntryLocalService _translationEntryLocalService;
+
+	@DeleteAfterTestRun
+	private User _user;
 
 }

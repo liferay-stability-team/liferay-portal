@@ -97,7 +97,10 @@ public class TranslateMVCRenderCommand implements MVCRenderCommand {
 					renderRequest, "version",
 					InfoItemIdentifier.VERSION_LATEST));
 
-			if (object == null) {
+			if ((object == null) ||
+				!_hasViewPermission(
+					className, object, themeDisplay.getPermissionChecker())) {
+
 				return _getErrorJSP(
 					renderRequest, renderResponse, segmentsExperienceId,
 					translationRequestHelper);
@@ -304,6 +307,23 @@ public class TranslateMVCRenderCommand implements MVCRenderCommand {
 		return permissionChecker.hasPermission(
 			themeDisplay.getScopeGroup(), name, name,
 			TranslationActionKeys.TRANSLATE);
+	}
+
+	private boolean _hasViewPermission(
+			String className, Object object,
+			PermissionChecker permissionChecker)
+		throws PortalException {
+
+		InfoItemPermissionProvider<Object> infoItemPermissionProvider =
+			_infoItemServiceRegistry.getFirstInfoItemService(
+				InfoItemPermissionProvider.class, className);
+
+		if (infoItemPermissionProvider == null) {
+			return false;
+		}
+
+		return infoItemPermissionProvider.hasPermission(
+			permissionChecker, object, ActionKeys.VIEW);
 	}
 
 	private static final Log _log = LogFactoryUtil.getLog(
