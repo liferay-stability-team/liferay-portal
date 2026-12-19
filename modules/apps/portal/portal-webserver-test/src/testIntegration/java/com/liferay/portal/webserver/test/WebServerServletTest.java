@@ -13,6 +13,7 @@ import com.liferay.document.library.kernel.model.DLFolder;
 import com.liferay.document.library.kernel.model.DLFolderConstants;
 import com.liferay.document.library.kernel.model.DLVersionNumberIncrease;
 import com.liferay.document.library.kernel.service.DLAppLocalService;
+import com.liferay.document.library.kernel.service.DLTrashLocalService;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.configuration.test.util.ConfigurationTemporarySwapper;
@@ -244,23 +245,6 @@ public class WebServerServletTest {
 			_serviceDocumentRequest(fileEntry, TestPropsValues.getUser());
 
 		Assert.assertNotEquals(
-			HttpServletResponse.SC_SERVICE_UNAVAILABLE,
-			mockHttpServletResponse.getStatus());
-	}
-
-	@FeatureFlag("LPD-82960")
-	@Test
-	public void testMaintenanceModeGuestUserGets503ForDocument()
-		throws Exception {
-
-		FileEntry fileEntry = _addFileEntry();
-
-		_enableMaintenanceMode(_group);
-
-		MockHttpServletResponse mockHttpServletResponse =
-			_serviceDocumentRequest(fileEntry, null);
-
-		Assert.assertEquals(
 			HttpServletResponse.SC_SERVICE_UNAVAILABLE,
 			mockHttpServletResponse.getStatus());
 	}
@@ -499,14 +483,36 @@ public class WebServerServletTest {
 	}
 
 	@Test
+	@TestInfo("LPD-121557")
 	public void testService() throws Exception {
 		_testServiceGroupIdUUID("html", ContentTypes.TEXT_HTML);
 		_testServiceGroupIdUUID("html", ContentTypes.TEXT_PLAIN);
 		_testServiceGroupIdUUID("html", "video/mp4");
+		_testServiceImageInStagingGroup();
+		_testServiceImageInTrash();
 		_testServicePortletFileEntry(ContentTypes.IMAGE_PNG);
 		_testServicePortletFileEntry(ContentTypes.TEXT_HTML);
 		_testServiceWithoutTrailingSlash("/documents");
 		_testServiceWithoutTrailingSlash("/image");
+	}
+
+	@FeatureFlag("LPD-82960")
+	@Test
+	@TestInfo("LPD-121557")
+	public void testServiceWithMaintenanceModeAndGuestUser() throws Exception {
+		FileEntry fileEntry = _addFileEntry(_group);
+
+		_enableMaintenanceMode(_group);
+
+		MockHttpServletResponse mockHttpServletResponse =
+			_serviceDocumentRequest(fileEntry, null);
+
+		Assert.assertEquals(
+			HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+			mockHttpServletResponse.getStatus());
+
+		_testServiceImage(
+			HttpServletResponse.SC_SERVICE_UNAVAILABLE, fileEntry, _user);
 	}
 
 	@Test
@@ -643,6 +649,15 @@ public class WebServerServletTest {
 			folder.getFolderId(), RandomTestUtil.randomString() + ".txt",
 			ContentTypes.TEXT_PLAIN, TestDataConstants.TEST_BYTE_ARRAY, null,
 			null, null, serviceContext);
+	}
+
+	private FileEntry _addFileEntry(Group group) throws Exception {
+		return _dlAppLocalService.addFileEntry(
+			null, TestPropsValues.getUserId(), group.getGroupId(),
+			DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+			RandomTestUtil.randomString() + ".txt", ContentTypes.TEXT_PLAIN,
+			TestDataConstants.TEST_BYTE_ARRAY, null, null, null,
+			ServiceContextTestUtil.getServiceContext(group.getGroupId()));
 	}
 
 	private Group _addGroup() throws Exception {
@@ -1418,6 +1433,53 @@ public class WebServerServletTest {
 				"/", fileEntry.getGroupId(), "/", fileEntry.getUuid()));
 	}
 
+	private void _testServiceImage(
+			int expectedStatus, FileEntry fileEntry, User user)
+		throws Exception {
+
+		MockHttpServletRequest mockHttpServletRequest =
+			new MockHttpServletRequest();
+
+		mockHttpServletRequest.setAttribute(WebKeys.USER, user);
+		mockHttpServletRequest.setParameter(
+			"groupId", String.valueOf(fileEntry.getGroupId()));
+		mockHttpServletRequest.setParameter("uuid", fileEntry.getUuid());
+		mockHttpServletRequest.setRequestURI("/" + fileEntry.getFileName());
+
+		MockHttpServletResponse mockHttpServletResponse =
+			new MockHttpServletResponse();
+
+		_webServerServlet.service(
+			mockHttpServletRequest, mockHttpServletResponse);
+
+		Assert.assertEquals(
+			expectedStatus, mockHttpServletResponse.getStatus());
+	}
+
+	private void _testServiceImageInStagingGroup() throws Exception {
+		Group group = _addGroup();
+
+		GroupTestUtil.enableLocalStaging(group);
+
+		FileEntry fileEntry = _addFileEntry(group.getStagingGroup());
+
+		_testServiceImage(HttpServletResponse.SC_NOT_FOUND, fileEntry, _user);
+		_testServiceImage(
+			HttpServletResponse.SC_OK, fileEntry, TestPropsValues.getUser());
+	}
+
+	private void _testServiceImageInTrash() throws Exception {
+		FileEntry fileEntry = _addFileEntry(_group);
+
+		_testServiceImage(HttpServletResponse.SC_OK, fileEntry, _user);
+
+		_dlTrashLocalService.moveFileEntryToTrash(
+			TestPropsValues.getUserId(), fileEntry.getRepositoryId(),
+			fileEntry.getFileEntryId());
+
+		_testServiceImage(HttpServletResponse.SC_NOT_FOUND, fileEntry, _user);
+	}
+
 	private void _testServicePortletFileEntry(String mimeType)
 		throws Exception {
 
@@ -1460,6 +1522,9 @@ public class WebServerServletTest {
 
 	@Inject
 	private DLAppLocalService _dlAppLocalService;
+
+	@Inject
+	private DLTrashLocalService _dlTrashLocalService;
 
 	@DeleteAfterTestRun
 	private Group _group;
