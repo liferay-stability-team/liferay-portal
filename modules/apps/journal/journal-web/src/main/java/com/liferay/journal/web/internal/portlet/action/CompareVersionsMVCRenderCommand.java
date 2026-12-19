@@ -20,6 +20,7 @@ import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.kernel.util.WebKeys;
+import com.liferay.portal.kernel.workflow.WorkflowConstants;
 
 import jakarta.portlet.PortletException;
 import jakarta.portlet.RenderRequest;
@@ -96,6 +97,9 @@ public class CompareVersionsMVCRenderCommand implements MVCRenderCommand {
 		double targetVersion = GetterUtil.getDouble(targetArticleId);
 
 		if ((sourceVersion == 0) && (targetVersion == 0)) {
+			_journalArticleService.getLatestArticle(
+				groupId, articleId, WorkflowConstants.STATUS_ANY);
+
 			List<JournalArticle> sourceArticles =
 				_journalArticleService.getArticlesByArticleId(
 					groupId, articleId, 0, 1,
@@ -121,6 +125,9 @@ public class CompareVersionsMVCRenderCommand implements MVCRenderCommand {
 			targetVersion = sourceVersion;
 			sourceVersion = tempVersion;
 		}
+
+		_journalArticleService.getArticle(groupId, articleId, sourceVersion);
+		_journalArticleService.getArticle(groupId, articleId, targetVersion);
 
 		String languageId = _getLanguageId(
 			renderRequest, groupId, articleId, sourceVersion, targetVersion);
