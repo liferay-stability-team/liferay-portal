@@ -100,6 +100,25 @@ public class AccountEntryOrganizationRelModelListenerTest {
 
 		_objectDefinitions.add(objectDefinition3);
 
+		ObjectDefinition objectDefinition4 = _enableAccountEntryRestricted(
+			ObjectDefinitionTestUtil.addCustomObjectDefinition("A"));
+
+		objectDefinition4 =
+			_objectDefinitionLocalService.publishCustomObjectDefinition(
+				TestPropsValues.getUserId(),
+				objectDefinition4.getObjectDefinitionId());
+
+		objectDefinition4.setActive(false);
+
+		objectDefinition4 =
+			_objectDefinitionLocalService.updateObjectDefinition(
+				objectDefinition4);
+
+		_objectDefinitionLocalService.deployInactiveObjectDefinition(
+			objectDefinition4);
+
+		_objectDefinitions.add(objectDefinition4);
+
 		AccountEntry accountEntry1 = _addAccountEntry();
 
 		ObjectEntry objectEntry1 = _addObjectEntry(

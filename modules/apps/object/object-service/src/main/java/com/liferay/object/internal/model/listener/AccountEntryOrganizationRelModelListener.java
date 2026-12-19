@@ -89,6 +89,13 @@ public class AccountEntryOrganizationRelModelListener
 				continue;
 			}
 
+			IndexerDocumentBuilder indexerDocumentBuilder =
+				_serviceTrackerMap.getService(objectDefinition.getClassName());
+
+			if (indexerDocumentBuilder == null) {
+				continue;
+			}
+
 			ObjectField objectField = _objectFieldLocalService.fetchObjectField(
 				objectDefinition.getAccountEntryRestrictedObjectFieldId());
 
@@ -120,10 +127,6 @@ public class AccountEntryOrganizationRelModelListener
 				});
 			indexableActionableDynamicQuery.setCompanyId(
 				accountEntryOrganizationRel.getCompanyId());
-
-			IndexerDocumentBuilder indexerDocumentBuilder =
-				_serviceTrackerMap.getService(objectDefinition.getClassName());
-
 			indexableActionableDynamicQuery.setPerformActionMethod(
 				indexerDocumentBuilder::getDocument);
 
