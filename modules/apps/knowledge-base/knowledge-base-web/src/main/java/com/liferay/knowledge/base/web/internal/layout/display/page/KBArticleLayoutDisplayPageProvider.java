@@ -20,7 +20,12 @@ import com.liferay.petra.string.CharPool;
 import com.liferay.petra.string.StringUtil;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.portlet.constants.FriendlyURLResolverConstants;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
+import com.liferay.portal.kernel.security.permission.PermissionChecker;
+import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
+import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
 import com.liferay.portal.kernel.workflow.WorkflowConstants;
+import com.liferay.portal.kernel.workflow.permission.WorkflowPermissionUtil;
 
 import java.util.List;
 
@@ -77,9 +82,9 @@ public class KBArticleLayoutDisplayPageProvider
 				return null;
 			}
 
-			KBArticle kbArticle =
+			KBArticle kbArticle = _getViewableKBArticle(
 				_kbArticleLocalService.fetchKBArticleByUrlTitle(
-					groupId, _getKBFolderId(groupId, parts), parts.getLast());
+					groupId, _getKBFolderId(groupId, parts), parts.getLast()));
 
 			if (kbArticle == null) {
 				return null;
@@ -143,7 +148,9 @@ public class KBArticleLayoutDisplayPageProvider
 							ercInfoItemIdentifier.getExternalReferenceCode());
 			}
 
-			if ((kbArticle == null) || kbArticle.isDraft()) {
+			kbArticle = _getViewableKBArticle(kbArticle);
+
+			if (kbArticle == null) {
 				return null;
 			}
 
@@ -170,10 +177,64 @@ public class KBArticleLayoutDisplayPageProvider
 		return KBFolderConstants.DEFAULT_PARENT_FOLDER_ID;
 	}
 
+	private KBArticle _getViewableKBArticle(KBArticle kbArticle)
+		throws PortalException {
+
+		if (kbArticle == null) {
+			return null;
+		}
+
+		if (_hasViewPermission(kbArticle)) {
+			return kbArticle;
+		}
+
+		return _kbArticleLocalService.fetchLatestKBArticle(
+			kbArticle.getResourcePrimKey(), WorkflowConstants.STATUS_APPROVED);
+	}
+
+	private boolean _hasViewPermission(KBArticle kbArticle)
+		throws PortalException {
+
+		if (kbArticle.isDraft()) {
+			return false;
+		}
+
+		if (kbArticle.isApproved() || kbArticle.isExpired()) {
+			return true;
+		}
+
+		PermissionChecker permissionChecker =
+			PermissionThreadLocal.getPermissionChecker();
+
+		if (permissionChecker == null) {
+			return false;
+		}
+
+		if (kbArticle.isPending()) {
+			Boolean permission = WorkflowPermissionUtil.hasPermission(
+				permissionChecker, kbArticle.getCompanyId(),
+				kbArticle.getGroupId(), KBArticle.class.getName(),
+				kbArticle.getResourcePrimKey(), ActionKeys.VIEW);
+
+			if (permission != null) {
+				return permission;
+			}
+		}
+
+		return _kbArticleModelResourcePermission.contains(
+			permissionChecker, kbArticle, ActionKeys.UPDATE);
+	}
+
 	@Reference
 	private AssetHelper _assetHelper;
 
 	@Reference
 	private KBArticleLocalService _kbArticleLocalService;
+
+	@Reference(
+		target = "(model.class.name=com.liferay.knowledge.base.model.KBArticle)"
+	)
+	private ModelResourcePermission<KBArticle>
+		_kbArticleModelResourcePermission;
 
 }
