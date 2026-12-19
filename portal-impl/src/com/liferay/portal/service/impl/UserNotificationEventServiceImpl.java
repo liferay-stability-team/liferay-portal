@@ -28,7 +28,7 @@ public class UserNotificationEventServiceImpl
 
 		UserPermissionUtil.check(
 			getPermissionChecker(), userNotificationEvent.getUserId(),
-			ActionKeys.VIEW);
+			ActionKeys.UPDATE);
 
 		return userNotificationEvent;
 	}

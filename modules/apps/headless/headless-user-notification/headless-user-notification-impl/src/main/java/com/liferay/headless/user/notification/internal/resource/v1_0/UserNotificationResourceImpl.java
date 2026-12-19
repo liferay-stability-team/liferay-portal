@@ -14,6 +14,7 @@ import com.liferay.portal.kernel.search.Field;
 import com.liferay.portal.kernel.search.Sort;
 import com.liferay.portal.kernel.search.filter.Filter;
 import com.liferay.portal.kernel.security.permission.ActionKeys;
+import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
 import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
 import com.liferay.portal.kernel.service.UserNotificationEventService;
 import com.liferay.portal.kernel.util.GetterUtil;
@@ -63,6 +64,10 @@ public class UserNotificationResourceImpl
 			Long userAccountId, String search, Filter filter,
 			Pagination pagination, Sort[] sorts)
 		throws Exception {
+
+		_userModelResourcePermission.check(
+			PermissionThreadLocal.getPermissionChecker(), userAccountId,
+			ActionKeys.UPDATE);
 
 		return _getPage(filter, pagination, search, sorts, userAccountId);
 	}
@@ -134,7 +139,7 @@ public class UserNotificationResourceImpl
 				HashMapBuilder.put(
 					"get",
 					ActionUtil.addAction(
-						ActionKeys.VIEW, getClass(),
+						ActionKeys.UPDATE, getClass(),
 						userNotificationEvent.getUserId(),
 						"getUserNotification", _userModelResourcePermission,
 						userNotificationEvent.getUserNotificationEventId(),
