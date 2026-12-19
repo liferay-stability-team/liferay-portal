@@ -44,7 +44,6 @@ import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.ListUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.kernel.util.PortalUtil;
-import com.liferay.portal.kernel.util.PrefsParamUtil;
 import com.liferay.portal.kernel.util.SetUtil;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.util.WebKeys;
@@ -308,12 +307,14 @@ public class AnnouncementsDisplayContext {
 			return false;
 		}
 
+		PortletPreferences portletPreferences =
+			_announcementsRequestHelper.getPortletPreferences();
 		Group scopeGroup = _announcementsRequestHelper.getScopeGroup();
 
-		return PrefsParamUtil.getBoolean(
-			_announcementsRequestHelper.getPortletPreferences(),
-			_announcementsRequestHelper.getRequest(),
-			"customizeAnnouncementsDisplayed", !scopeGroup.isUser());
+		return GetterUtil.getBoolean(
+			portletPreferences.getValue(
+				"customizeAnnouncementsDisplayed", null),
+			!scopeGroup.isUser());
 	}
 
 	public boolean isScopeGroupSelected(Group scopeGroup) throws JSONException {
@@ -466,10 +467,12 @@ public class AnnouncementsDisplayContext {
 			String param, String defaultValue)
 		throws JSONException {
 
+		PortletPreferences portletPreferences =
+			_announcementsRequestHelper.getPortletPreferences();
+
 		return AnnouncementsUtil.toStringList(
-			PrefsParamUtil.getString(
-				_announcementsRequestHelper.getPortletPreferences(),
-				_announcementsRequestHelper.getRequest(), param, defaultValue));
+			GetterUtil.getString(
+				portletPreferences.getValue(param, null), defaultValue));
 	}
 
 	private List<String> _getSelectedScopeGroupExternalReferenceCodes()
