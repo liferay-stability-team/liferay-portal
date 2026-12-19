@@ -22,6 +22,7 @@ import com.liferay.portal.kernel.service.UserLocalService;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.util.ArrayUtil;
+import com.liferay.portal.kernel.util.HtmlUtil;
 import com.liferay.portal.kernel.util.Http;
 import com.liferay.portal.kernel.util.HttpUtil;
 import com.liferay.portal.kernel.util.InetAddressUtil;
@@ -256,14 +257,7 @@ public class PingbackMethodImplTest {
 	public void testExecuteWithFTPSourceURI() throws Exception {
 		URI sourceURI = new URI(_SOURCE_URI);
 
-		PingbackMethodImpl pingbackMethodImpl = _getPingbackMethodImpl();
-
-		pingbackMethodImpl.setArguments(
-			new Object[] {
-				"ftp://" + sourceURI.getHost(), "http://" + _TARGET_URI
-			});
-
-		pingbackMethodImpl.execute(_COMPANY_ID);
+		_execute("ftp://" + sourceURI.getHost(), "http://" + _TARGET_URI);
 
 		_verifyFault(PingbackMethodImpl.ACCESS_DENIED, "Access Denied");
 
@@ -286,6 +280,69 @@ public class PingbackMethodImplTest {
 	}
 
 	@Test
+	public void testExecuteWithSourceURIReplacedDuringValidation()
+		throws Exception {
+
+		URI sourceURI = new URI(_SOURCE_URI);
+
+		PingbackMethodImpl pingbackMethodImpl = _getPingbackMethodImpl();
+
+		Mockito.doAnswer(
+			invocation -> {
+				InetAddress localAddress = _localAddresses[0];
+
+				pingbackMethodImpl.setArguments(
+					new Object[] {
+						"http://" + localAddress.getHostAddress(),
+						"http://" + _TARGET_URI
+					});
+
+				return new InetAddress[] {_publicIPAddress};
+			}
+		).when(
+			_inetAddressLookup
+		).getInetAddressesByName(
+			sourceURI.getHost()
+		);
+
+		pingbackMethodImpl.setArguments(
+			new Object[] {_SOURCE_URI, "http://" + _TARGET_URI});
+
+		pingbackMethodImpl.execute(_COMPANY_ID);
+
+		_verifySuccess();
+
+		Mockito.verify(
+			_http
+		).URLtoString(
+			_getOptions(_SOURCE_URI)
+		);
+
+		Mockito.verifyNoMoreInteractions(_http);
+	}
+
+	@Test
+	public void testExecuteWithSourceURIResolvingToLocalAddress()
+		throws Exception {
+
+		URI sourceURI = new URI(_SOURCE_URI);
+
+		Mockito.doReturn(
+			new InetAddress[] {_publicIPAddress, _localAddresses[2]}
+		).when(
+			_inetAddressLookup
+		).getInetAddressesByName(
+			sourceURI.getHost()
+		);
+
+		execute();
+
+		_verifyFault(PingbackMethodImpl.ACCESS_DENIED, "Access Denied");
+
+		Mockito.verifyNoInteractions(_http);
+	}
+
+	@Test
 	public void testExecuteWithSuccess() throws Exception {
 		execute();
 
@@ -298,10 +355,22 @@ public class PingbackMethodImplTest {
 			Mockito.eq(BlogsEntry.class.getName()), Mockito.eq(_ENTRY_ID),
 			Mockito.eq(
 				StringBundler.concat(
-					"[...] ", _EXCERPT_BODY, " [...] <a href=", _SOURCE_URI,
-					">", _READ_MORE, "</a>")),
+					"[...] ", _EXCERPT_BODY, " [...] <a href=\"",
+					HtmlUtil.escapeHREF(_SOURCE_URI), "\">", _READ_MORE,
+					"</a>")),
 			Mockito.any()
 		);
+	}
+
+	@Test
+	public void testExecuteWithUppercaseHTTPSourceURI() throws Exception {
+		URI sourceURI = new URI(_SOURCE_URI);
+
+		_execute("HTTP://" + sourceURI.getHost(), "http://" + _TARGET_URI);
+
+		_verifyFault(PingbackMethodImpl.ACCESS_DENIED, "Access Denied");
+
+		Mockito.verifyNoInteractions(_http);
 	}
 
 	@Test
@@ -318,6 +387,18 @@ public class PingbackMethodImplTest {
 		execute();
 
 		_verifyExcerpt("1...");
+	}
+
+	@Test
+	public void testGetExcerptWhenAnchorHasEscapedMarkup() throws Exception {
+		_whenHttpURLToString(
+			StringBundler.concat(
+				"<body><p>Visit &lt;b&gt; <a href='http://", _TARGET_URI,
+				"'>Liferay</a></p></body>"));
+
+		execute();
+
+		_verifyExcerpt("Visit &lt;b&gt; Liferay");
 	}
 
 	@Test
@@ -420,11 +501,7 @@ public class PingbackMethodImplTest {
 	}
 
 	protected void execute(String targetURI) {
-		PingbackMethodImpl pingbackMethodImpl = _getPingbackMethodImpl();
-
-		pingbackMethodImpl.setArguments(new Object[] {_SOURCE_URI, targetURI});
-
-		pingbackMethodImpl.execute(_COMPANY_ID);
+		_execute(_SOURCE_URI, targetURI);
 	}
 
 	protected void testAddPingbackWithFriendlyURLParameterEntryId(
@@ -459,6 +536,14 @@ public class PingbackMethodImplTest {
 		).getEntry(
 			entryId
 		);
+	}
+
+	private void _execute(String sourceURI, String targetURI) {
+		PingbackMethodImpl pingbackMethodImpl = _getPingbackMethodImpl();
+
+		pingbackMethodImpl.setArguments(new Object[] {sourceURI, targetURI});
+
+		pingbackMethodImpl.execute(_COMPANY_ID);
 	}
 
 	private Http.Options _getOptions(String location) {
@@ -546,26 +631,25 @@ public class PingbackMethodImplTest {
 			InetAddress.getByAddress(new byte[] {(byte)192, (byte)168, 0, 1})
 		};
 
-		InetAddress publicIpAddress = InetAddress.getByAddress(
-			new byte[] {1, 2, 3, 4});
+		_publicIPAddress = InetAddress.getByAddress(new byte[] {1, 2, 3, 4});
 
 		URI sourceURI = new URI(_SOURCE_URI);
 
 		Mockito.doReturn(
-			publicIpAddress
+			new InetAddress[] {_publicIPAddress}
 		).when(
 			_inetAddressLookup
-		).getInetAddressByName(
+		).getInetAddressesByName(
 			Mockito.eq(sourceURI.getHost())
 		);
 
 		for (InetAddress localAddress : _localAddresses) {
 			Mockito.doAnswer(
-				invocation -> InetAddress.getByName(
+				invocation -> InetAddress.getAllByName(
 					invocation.getArgument(0, String.class))
 			).when(
 				_inetAddressLookup
-			).getInetAddressByName(
+			).getInetAddressesByName(
 				Mockito.eq(localAddress.getHostAddress())
 			);
 		}
@@ -688,8 +772,9 @@ public class PingbackMethodImplTest {
 			Mockito.nullable(String.class), Mockito.anyLong(),
 			Mockito.eq(
 				StringBundler.concat(
-					"[...] ", excerpt, " [...] <a href=", _SOURCE_URI, ">",
-					_READ_MORE, "</a>")),
+					"[...] ", excerpt, " [...] <a href=\"",
+					HtmlUtil.escapeHREF(_SOURCE_URI), "\">", _READ_MORE,
+					"</a>")),
 			Mockito.any()
 		);
 	}
@@ -791,6 +876,7 @@ public class PingbackMethodImplTest {
 		Mockito.mock(PingbackMethodImpl.PortletIdLookup.class);
 	private final PortletLocalService _portletLocalService = Mockito.mock(
 		PortletLocalService.class);
+	private InetAddress _publicIPAddress;
 	private ServiceRegistration<Http> _serviceRegistration;
 	private final UserLocalService _userLocalService = Mockito.mock(
 		UserLocalService.class);
