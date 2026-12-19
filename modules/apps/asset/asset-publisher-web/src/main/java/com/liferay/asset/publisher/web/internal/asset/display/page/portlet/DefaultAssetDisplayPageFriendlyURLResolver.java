@@ -46,6 +46,7 @@ import com.liferay.portal.kernel.security.auth.PrincipalException;
 import com.liferay.portal.kernel.security.permission.ActionKeys;
 import com.liferay.portal.kernel.security.permission.PermissionChecker;
 import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
+import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
 import com.liferay.portal.kernel.service.ClassNameLocalService;
 import com.liferay.portal.kernel.service.CompanyLocalService;
 import com.liferay.portal.kernel.service.LayoutLocalService;
@@ -159,7 +160,9 @@ public class DefaultAssetDisplayPageFriendlyURLResolver
 
 		Locale locale = getLocale(requestContext);
 
-		if (locale != null) {
+		if ((locale != null) &&
+			_hasViewPermission(journalArticle, requestContext)) {
+
 			Map<Locale, String> friendlyURLMap =
 				journalArticle.getFriendlyURLMap();
 
@@ -351,6 +354,10 @@ public class DefaultAssetDisplayPageFriendlyURLResolver
 		else {
 			layoutActualURL =
 				layoutActualURL + StringPool.QUESTION + queryString;
+		}
+
+		if (!_hasViewPermission(journalArticle, requestContext)) {
+			return layoutActualURL;
 		}
 
 		_portal.addPageTitle(
@@ -553,6 +560,26 @@ public class DefaultAssetDisplayPageFriendlyURLResolver
 		return assetEntry.getLayoutUuid();
 	}
 
+	private PermissionChecker _getPermissionChecker(
+			long companyId, Map<String, Object> requestContext)
+		throws PortalException {
+
+		HttpServletRequest httpServletRequest =
+			(HttpServletRequest)requestContext.get("request");
+
+		if (httpServletRequest == null) {
+			return PermissionThreadLocal.getPermissionChecker();
+		}
+
+		User user = _portal.getUser(httpServletRequest);
+
+		if (user == null) {
+			user = _userLocalService.getGuestUser(companyId);
+		}
+
+		return PermissionThreadLocal.getPermissionChecker(user, false);
+	}
+
 	private String _getURLTitle(String friendlyURL) {
 		String fullURLTitle = _getFullURLTitle(friendlyURL);
 
@@ -584,6 +611,24 @@ public class DefaultAssetDisplayPageFriendlyURLResolver
 		}
 
 		return 0;
+	}
+
+	private boolean _hasViewPermission(
+		JournalArticle journalArticle, Map<String, Object> requestContext) {
+
+		try {
+			return _journalArticleModelResourcePermission.contains(
+				_getPermissionChecker(
+					journalArticle.getCompanyId(), requestContext),
+				journalArticle, ActionKeys.VIEW);
+		}
+		catch (PortalException portalException) {
+			if (_log.isDebugEnabled()) {
+				_log.debug(portalException);
+			}
+
+			return false;
+		}
 	}
 
 	private boolean _isGuestUser() {
@@ -652,6 +697,12 @@ public class DefaultAssetDisplayPageFriendlyURLResolver
 
 	@Reference
 	private JournalArticleLocalService _journalArticleLocalService;
+
+	@Reference(
+		target = "(model.class.name=com.liferay.journal.model.JournalArticle)"
+	)
+	private ModelResourcePermission<JournalArticle>
+		_journalArticleModelResourcePermission;
 
 	@Reference
 	private LayoutLocalService _layoutLocalService;

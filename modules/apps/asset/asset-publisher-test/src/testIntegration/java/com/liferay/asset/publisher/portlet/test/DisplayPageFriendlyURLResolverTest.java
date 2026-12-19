@@ -21,8 +21,17 @@ import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.model.LayoutConstants;
 import com.liferay.portal.kernel.model.LayoutTypePortlet;
 import com.liferay.portal.kernel.model.LayoutTypePortletConstants;
+import com.liferay.portal.kernel.model.ResourceConstants;
+import com.liferay.portal.kernel.model.Role;
+import com.liferay.portal.kernel.model.User;
+import com.liferay.portal.kernel.model.role.RoleConstants;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
 import com.liferay.portal.kernel.service.LayoutLocalServiceUtil;
+import com.liferay.portal.kernel.service.ResourcePermissionLocalServiceUtil;
+import com.liferay.portal.kernel.service.RoleLocalServiceUtil;
 import com.liferay.portal.kernel.service.ServiceContext;
+import com.liferay.portal.kernel.service.ServiceContextThreadLocal;
+import com.liferay.portal.kernel.service.UserLocalServiceUtil;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
@@ -31,9 +40,11 @@ import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
+import com.liferay.portal.kernel.util.ListMergeable;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.util.PortalUtil;
+import com.liferay.portal.kernel.util.WebKeys;
 import com.liferay.portal.kernel.webdav.methods.Method;
 import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
@@ -129,6 +140,51 @@ public class DisplayPageFriendlyURLResolverTest {
 	}
 
 	@Test
+	public void testJournalArticleFriendlyURLWithDraftArticle()
+		throws Exception {
+
+		JournalTestUtil.updateArticle(
+			_article, "Draft Journal Article", _article.getContent(), true,
+			false, ServiceContextTestUtil.getServiceContext());
+
+		MockHttpServletRequest mockHttpServletRequest =
+			_getMockHttpServletRequest(
+				"/-/draft-journal-article/1.1", new HashMap<>(),
+				TestPropsValues.getUser());
+
+		ListMergeable<String> titleListMergeable =
+			(ListMergeable<String>)mockHttpServletRequest.getAttribute(
+				WebKeys.PAGE_TITLE);
+
+		Assert.assertEquals(
+			"Draft Journal Article",
+			titleListMergeable.mergeToString(StringPool.BLANK));
+
+		mockHttpServletRequest = _getMockHttpServletRequest(
+			"/-/draft-journal-article/1.1", new HashMap<>(),
+			UserLocalServiceUtil.getGuestUser(_group.getCompanyId()));
+
+		Assert.assertNull(
+			mockHttpServletRequest.getAttribute(WebKeys.PAGE_DESCRIPTION));
+		Assert.assertNull(
+			mockHttpServletRequest.getAttribute(WebKeys.PAGE_TITLE));
+
+		_user = UserTestUtil.addUser();
+
+		mockHttpServletRequest = _getMockHttpServletRequest(
+			"/-/draft-journal-article",
+			HashMapBuilder.put(
+				"version", new String[] {"1.1"}
+			).build(),
+			_user);
+
+		Assert.assertNull(
+			mockHttpServletRequest.getAttribute(WebKeys.PAGE_DESCRIPTION));
+		Assert.assertNull(
+			mockHttpServletRequest.getAttribute(WebKeys.PAGE_TITLE));
+	}
+
+	@Test
 	public void testJournalArticleFriendlyURLWithEndingSlash()
 		throws Exception {
 
@@ -201,6 +257,43 @@ public class DisplayPageFriendlyURLResolverTest {
 		}
 	}
 
+	@Test
+	public void testJournalArticleFriendlyURLWithoutViewPermission()
+		throws Exception {
+
+		User guestUser = UserLocalServiceUtil.getGuestUser(
+			_group.getCompanyId());
+
+		MockHttpServletRequest mockHttpServletRequest =
+			_getMockHttpServletRequest(
+				"/-/test-journal-article", new HashMap<>(), guestUser);
+
+		ListMergeable<String> titleListMergeable =
+			(ListMergeable<String>)mockHttpServletRequest.getAttribute(
+				WebKeys.PAGE_TITLE);
+
+		Assert.assertEquals(
+			"Test Journal Article",
+			titleListMergeable.mergeToString(StringPool.BLANK));
+
+		Role role = RoleLocalServiceUtil.getRole(
+			_group.getCompanyId(), RoleConstants.GUEST);
+
+		ResourcePermissionLocalServiceUtil.removeResourcePermission(
+			_group.getCompanyId(), JournalArticle.class.getName(),
+			ResourceConstants.SCOPE_INDIVIDUAL,
+			String.valueOf(_article.getResourcePrimKey()), role.getRoleId(),
+			ActionKeys.VIEW);
+
+		mockHttpServletRequest = _getMockHttpServletRequest(
+			"/-/test-journal-article", new HashMap<>(), guestUser);
+
+		Assert.assertNull(
+			mockHttpServletRequest.getAttribute(WebKeys.PAGE_DESCRIPTION));
+		Assert.assertNull(
+			mockHttpServletRequest.getAttribute(WebKeys.PAGE_TITLE));
+	}
+
 	private void _assertCause(
 		NoSuchLayoutException noSuchLayoutException, String urlTitle) {
 
@@ -221,6 +314,32 @@ public class DisplayPageFriendlyURLResolverTest {
 			throwable.getMessage());
 	}
 
+	private MockHttpServletRequest _getMockHttpServletRequest(
+			String friendlyURL, Map<String, String[]> params, User user)
+		throws Exception {
+
+		MockHttpServletRequest mockHttpServletRequest =
+			new MockHttpServletRequest(Method.GET, "/");
+
+		mockHttpServletRequest.setAttribute(WebKeys.USER, user);
+
+		ServiceContextThreadLocal.pushServiceContext(
+			ServiceContextTestUtil.getServiceContext(
+				_group.getGroupId(), user.getUserId()));
+
+		try {
+			PortalUtil.getActualURL(
+				_group.getGroupId(), false, Portal.PATH_MAIN, friendlyURL,
+				params,
+				Collections.singletonMap("request", mockHttpServletRequest));
+		}
+		finally {
+			ServiceContextThreadLocal.popServiceContext();
+		}
+
+		return mockHttpServletRequest;
+	}
+
 	private Map<String, Object> _getRequestContext() {
 		return Collections.singletonMap(
 			"request", new MockHttpServletRequest(Method.GET, "/"));
@@ -230,5 +349,8 @@ public class DisplayPageFriendlyURLResolverTest {
 
 	@DeleteAfterTestRun
 	private Group _group;
+
+	@DeleteAfterTestRun
+	private User _user;
 
 }
