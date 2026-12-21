@@ -51,6 +51,7 @@ import com.liferay.portal.kernel.theme.PortletDisplay;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
 import com.liferay.portal.kernel.util.ArrayUtil;
 import com.liferay.portal.kernel.util.Constants;
+import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.ListUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
@@ -125,9 +126,14 @@ public class BlogsEditEntryDisplayContext {
 			return _content;
 		}
 
-		_content = BeanParamUtil.getString(
-			getBlogsEntry(), _httpServletRequest, "content",
-			BlogsEntry::getContent);
+		BlogsEntry blogsEntry = getBlogsEntry();
+
+		if (blogsEntry == null) {
+			_content = StringPool.BLANK;
+		}
+		else {
+			_content = GetterUtil.getString(blogsEntry.getContent());
+		}
 
 		return _content;
 	}
