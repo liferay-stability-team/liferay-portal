@@ -3492,6 +3492,11 @@ public class DLAppServiceImpl extends DLAppServiceBaseImpl {
 				sourceFolder, targetFolder, fromRepository, toRepository,
 				fileEntryTypeIds, groupIds, serviceContext);
 
+			_copyResourcePermissions(
+				sourceFolder.getCompanyId(), DLFolder.class.getName(),
+				sourceFolder.getRepositoryId(), sourceFolder.getFolderId(),
+				targetFolder.getRepositoryId(), targetFolder.getFolderId());
+
 			return targetFolder;
 		}
 		catch (PortalException portalException) {
@@ -3610,9 +3615,18 @@ public class DLAppServiceImpl extends DLAppServiceBaseImpl {
 				if (targetFolder.isSupportsShortcuts()) {
 					FileShortcut fileShortcut = (FileShortcut)repositoryEntry;
 
-					toRepository.addFileShortcut(
-						null, getUserId(), targetFolder.getFolderId(),
-						fileShortcut.getToFileEntryId(), serviceContext);
+					FileShortcut targetFileShortcut =
+						toRepository.addFileShortcut(
+							null, getUserId(), targetFolder.getFolderId(),
+							fileShortcut.getToFileEntryId(), serviceContext);
+
+					_copyResourcePermissions(
+						fileShortcut.getCompanyId(),
+						DLFileShortcut.class.getName(),
+						fileShortcut.getRepositoryId(),
+						fileShortcut.getFileShortcutId(),
+						targetFileShortcut.getRepositoryId(),
+						targetFileShortcut.getFileShortcutId());
 				}
 			}
 			else if (repositoryEntry instanceof Folder) {
@@ -3641,6 +3655,12 @@ public class DLAppServiceImpl extends DLAppServiceBaseImpl {
 				copyFolderDependencies(
 					currentFolder, newFolder, fromRepository, toRepository,
 					fileEntryTypeIds, groupIds, serviceContext);
+
+				_copyResourcePermissions(
+					currentFolder.getCompanyId(), DLFolder.class.getName(),
+					currentFolder.getRepositoryId(),
+					currentFolder.getFolderId(), newFolder.getRepositoryId(),
+					newFolder.getFolderId());
 			}
 		}
 	}
