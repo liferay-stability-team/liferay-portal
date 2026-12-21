@@ -365,14 +365,14 @@ public class DLAppServiceWhenCopyingAFolderTest extends BaseDLAppTestCase {
 			DLFolder.class.getName(), subfolder.getFolderId(),
 			targetSubfolder.getFolderId());
 
-		List<Object> targetFileShortcuts =
+		List<Object> fileEntriesAndFileShortcuts =
 			dlAppService.getFileEntriesAndFileShortcuts(
 				targetGroupId, targetSubfolder.getFolderId(),
 				WorkflowConstants.STATUS_ANY, QueryUtil.ALL_POS,
 				QueryUtil.ALL_POS);
 
-		FileShortcut targetFileShortcut = (FileShortcut)targetFileShortcuts.get(
-			0);
+		FileShortcut targetFileShortcut =
+			(FileShortcut)fileEntriesAndFileShortcuts.get(0);
 
 		_assertResourcePermissions(
 			DLFileShortcut.class.getName(), fileShortcut.getFileShortcutId(),
