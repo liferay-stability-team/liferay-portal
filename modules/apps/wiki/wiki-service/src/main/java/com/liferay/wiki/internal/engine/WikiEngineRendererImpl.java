@@ -206,7 +206,8 @@ public class WikiEngineRendererImpl implements WikiEngineRenderer {
 	private String _replaceAttachments(
 		String content, String title, String attachmentURLPrefix) {
 
-		content = StringUtil.replace(content, "[$WIKI_PAGE_NAME$]", title);
+		content = StringUtil.replace(
+			content, "[$WIKI_PAGE_NAME$]", HtmlUtil.escape(title));
 
 		content = StringUtil.replace(
 			content, "[$ATTACHMENT_URL_PREFIX$]", attachmentURLPrefix);
