@@ -244,11 +244,12 @@ export default class Blogs {
 	}
 
 	_getContentImages(content) {
-		const contentDom = document.createElement('div');
+		const contentDocument = new DOMParser().parseFromString(
+			content,
+			'text/html'
+		);
 
-		contentDom.innerHTML = content;
-
-		const contentImages = contentDom.getElementsByTagName('img');
+		const contentImages = contentDocument.getElementsByTagName('img');
 
 		const finalImages = [];
 
