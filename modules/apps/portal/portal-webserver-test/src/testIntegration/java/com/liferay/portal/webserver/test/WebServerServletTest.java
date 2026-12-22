@@ -17,6 +17,7 @@ import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.configuration.test.util.ConfigurationTemporarySwapper;
 import com.liferay.portal.image.ImageToolUtil;
+import com.liferay.portal.kernel.exception.ImageResolutionException;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.model.CompanyConstants;
 import com.liferay.portal.kernel.model.Group;
@@ -63,6 +64,7 @@ import com.liferay.portal.kernel.util.ContentTypes;
 import com.liferay.portal.kernel.util.DigesterUtil;
 import com.liferay.portal.kernel.util.HashMapDictionaryBuilder;
 import com.liferay.portal.kernel.util.PortalUtil;
+import com.liferay.portal.kernel.util.PropsValues;
 import com.liferay.portal.kernel.util.UnicodeProperties;
 import com.liferay.portal.kernel.util.WebKeys;
 import com.liferay.portal.kernel.webserver.WebServerServletTokenUtil;
@@ -130,8 +132,10 @@ public class WebServerServletTest {
 	}
 
 	@Test
+	@TestInfo("LPD-119270")
 	public void testGetImage() throws Exception {
 		_testGetImage();
+		_testGetImageWithFileEntryExceedingMaxSize();
 		_testGetImageWithOrganizationPrivateLayoutSetLogo();
 		_testGetImageWithOrganizationPublicLayoutSetLogo();
 		_testGetImageWithPrivateLayoutIconWithoutViewPermission();
@@ -301,6 +305,12 @@ public class WebServerServletTest {
 		Assert.assertNotEquals(
 			HttpServletResponse.SC_SERVICE_UNAVAILABLE,
 			mockHttpServletResponse.getStatus());
+	}
+
+	@Test
+	@TestInfo("LPD-119270")
+	public void testSendFile() throws Exception {
+		_testSendFileWithImageConversion();
 	}
 
 	@Test
@@ -929,6 +939,33 @@ public class WebServerServletTest {
 		return mockHttpServletResponse;
 	}
 
+	private MockHttpServletResponse _sendFileWithHeight(FileEntry fileEntry)
+		throws Exception {
+
+		MockHttpServletRequest mockHttpServletRequest =
+			new MockHttpServletRequest();
+
+		mockHttpServletRequest.setAttribute(WebKeys.USER, _user);
+		mockHttpServletRequest.setParameter("height", "1");
+
+		MockHttpServletResponse mockHttpServletResponse =
+			new MockHttpServletResponse();
+
+		ReflectionTestUtil.invoke(
+			_webServerServlet, "sendFile",
+			new Class<?>[] {
+				HttpServletRequest.class, HttpServletResponse.class, User.class,
+				String[].class
+			},
+			mockHttpServletRequest, mockHttpServletResponse, _user,
+			new String[] {
+				String.valueOf(fileEntry.getGroupId()),
+				String.valueOf(fileEntry.getFolderId()), fileEntry.getTitle()
+			});
+
+		return mockHttpServletResponse;
+	}
+
 	private MockHttpServletResponse _serviceDocumentRequest(
 			FileEntry fileEntry, User user)
 		throws Exception {
@@ -1205,6 +1242,43 @@ public class WebServerServletTest {
 		Assert.assertEquals(0, _getImageId(_addPrivateLayoutSetLogoId(_group)));
 	}
 
+	private void _testGetImageWithFileEntryExceedingMaxSize() throws Exception {
+		FileEntry fileEntry = _dlAppLocalService.addFileEntry(
+			null, TestPropsValues.getUserId(), _group.getGroupId(),
+			DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+			RandomTestUtil.randomString() + ".png", ContentTypes.IMAGE_PNG,
+			ImageToolUtil.getBytes(
+				new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png"),
+			null, null, null,
+			ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
+
+		MockHttpServletRequest mockHttpServletRequest =
+			new MockHttpServletRequest();
+
+		mockHttpServletRequest.setAttribute(WebKeys.USER, _user);
+		mockHttpServletRequest.setParameter(
+			"groupId", String.valueOf(_group.getGroupId()));
+		mockHttpServletRequest.setParameter("uuid", fileEntry.getUuid());
+
+		Assert.assertNotNull(
+			ReflectionTestUtil.invoke(
+				_webServerServlet, "getImage",
+				new Class<?>[] {HttpServletRequest.class, boolean.class},
+				mockHttpServletRequest, false));
+
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PropsValues.class, "WEB_SERVER_SERVLET_IMAGE_MAX_SIZE",
+					1L)) {
+
+			Assert.assertNull(
+				ReflectionTestUtil.invoke(
+					_webServerServlet, "getImage",
+					new Class<?>[] {HttpServletRequest.class, boolean.class},
+					mockHttpServletRequest, false));
+		}
+	}
+
 	private void _testGetImageWithOrganizationPrivateLayoutSetLogo()
 		throws Exception {
 
@@ -1358,6 +1432,52 @@ public class WebServerServletTest {
 				_webServerServlet, "getImage",
 				new Class<?>[] {HttpServletRequest.class, boolean.class},
 				mockHttpServletRequest, false));
+	}
+
+	private void _testSendFileWithImageConversion() throws Exception {
+		FileEntry fileEntry = _dlAppLocalService.addFileEntry(
+			null, TestPropsValues.getUserId(), _group.getGroupId(),
+			DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+			RandomTestUtil.randomString() + ".txt", ContentTypes.TEXT_PLAIN,
+			TestDataConstants.TEST_BYTE_ARRAY, null, null, null,
+			ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
+
+		ImageResolutionException imageResolutionException = Assert.assertThrows(
+			ImageResolutionException.class,
+			() -> _sendFileWithHeight(fileEntry));
+
+		Assert.assertEquals(
+			"File " + fileEntry.getFileName() + " is not an image",
+			imageResolutionException.getMessage());
+
+		FileEntry imageFileEntry = _dlAppLocalService.addFileEntry(
+			null, TestPropsValues.getUserId(), _group.getGroupId(),
+			DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+			RandomTestUtil.randomString() + ".png", ContentTypes.IMAGE_PNG,
+			ImageToolUtil.getBytes(
+				new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), "png"),
+			null, null, null,
+			ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
+
+		MockHttpServletResponse mockHttpServletResponse = _sendFileWithHeight(
+			imageFileEntry);
+
+		Assert.assertEquals(
+			ContentTypes.IMAGE_PNG, mockHttpServletResponse.getContentType());
+
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PropsValues.class, "WEB_SERVER_SERVLET_IMAGE_MAX_SIZE",
+					1L)) {
+
+			imageResolutionException = Assert.assertThrows(
+				ImageResolutionException.class,
+				() -> _sendFileWithHeight(imageFileEntry));
+
+			Assert.assertEquals(
+				"Image size exceeds the maximum size of 1 bytes",
+				imageResolutionException.getMessage());
+		}
 	}
 
 	private void _testService(String requestURI) throws Exception {
