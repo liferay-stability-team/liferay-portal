@@ -2621,6 +2621,10 @@ public class PropsValues {
 			PropsUtil.get(
 				PropsKeys.WEB_SERVER_SERVLET_DIRECTORY_INDEXING_ENABLED));
 
+	public static final long WEB_SERVER_SERVLET_IMAGE_MAX_SIZE =
+		GetterUtil.getLong(
+			PropsUtil.get(PropsKeys.WEB_SERVER_SERVLET_IMAGE_MAX_SIZE));
+
 	public static final String WEB_SERVER_SERVLET_VERSION_VERBOSITY =
 		GetterUtil.getString(
 			PropsUtil.get(PropsKeys.WEB_SERVER_SERVLET_VERSION_VERBOSITY));

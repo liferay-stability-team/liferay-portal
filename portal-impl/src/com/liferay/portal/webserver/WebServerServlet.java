@@ -27,6 +27,7 @@ import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.image.ImageToolUtil;
 import com.liferay.portal.kernel.change.tracking.CTCollectionThreadLocal;
+import com.liferay.portal.kernel.exception.ImageResolutionException;
 import com.liferay.portal.kernel.exception.NoSuchUserException;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.exception.SystemException;
@@ -489,6 +490,8 @@ public class WebServerServlet extends HttpServlet {
 					fileEntry.getFileVersion(), 0);
 			}
 			else {
+				_checkImageSize(fileEntry.getSize());
+
 				inputStream = fileEntry.getContentStream();
 			}
 
@@ -1114,6 +1117,15 @@ public class WebServerServlet extends HttpServlet {
 
 		if ((ParamUtil.getInteger(httpServletRequest, "height") > 0) ||
 			(ParamUtil.getInteger(httpServletRequest, "width") > 0)) {
+
+			String mimeType = fileVersion.getMimeType();
+
+			if (!mimeType.startsWith("image/")) {
+				throw new ImageResolutionException(
+					"File " + fileVersion.getFileName() + " is not an image");
+			}
+
+			_checkImageSize(fileVersion.getSize());
 
 			_setCacheControlHeader(fileEntry, httpServletResponse);
 
@@ -1836,6 +1848,17 @@ public class WebServerServlet extends HttpServlet {
 					permissionChecker, LayoutSet.class.getName(),
 					layoutSet.getLayoutSetId(), ActionKeys.VIEW);
 			}
+		}
+	}
+
+	private void _checkImageSize(long size) throws ImageResolutionException {
+		long maxSize = PropsValues.WEB_SERVER_SERVLET_IMAGE_MAX_SIZE;
+
+		if ((maxSize > 0) && (size > maxSize)) {
+			throw new ImageResolutionException(
+				StringBundler.concat(
+					"Image size exceeds the maximum size of ", maxSize,
+					" bytes"));
 		}
 	}
 

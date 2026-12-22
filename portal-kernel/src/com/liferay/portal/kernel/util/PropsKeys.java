@@ -3006,6 +3006,9 @@ public interface PropsKeys {
 	public static final String WEB_SERVER_SERVLET_DIRECTORY_INDEXING_ENABLED =
 		"web.server.servlet.directory.indexing.enabled";
 
+	public static final String WEB_SERVER_SERVLET_IMAGE_MAX_SIZE =
+		"web.server.servlet.image.max.size";
+
 	public static final String WEB_SERVER_SERVLET_MAX_RANGE_FIELDS =
 		"web.server.servlet.max.range.fields";
 
