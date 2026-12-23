@@ -16,22 +16,36 @@ import com.liferay.depot.group.provider.SiteConnectedGroupGroupProvider;
 import com.liferay.depot.model.DepotEntry;
 import com.liferay.depot.service.DepotEntryGroupRelLocalService;
 import com.liferay.depot.service.DepotEntryLocalService;
+import com.liferay.document.library.kernel.model.DLFileEntry;
 import com.liferay.document.library.kernel.model.DLFileEntryConstants;
 import com.liferay.document.library.kernel.model.DLFileEntryTypeConstants;
+import com.liferay.document.library.kernel.model.DLFolder;
 import com.liferay.document.library.kernel.model.DLFolderConstants;
 import com.liferay.document.library.kernel.service.DLAppService;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.model.Group;
+import com.liferay.portal.kernel.model.ResourceConstants;
+import com.liferay.portal.kernel.model.ResourcePermission;
+import com.liferay.portal.kernel.model.Role;
+import com.liferay.portal.kernel.model.User;
+import com.liferay.portal.kernel.model.role.RoleConstants;
 import com.liferay.portal.kernel.repository.model.FileEntry;
 import com.liferay.portal.kernel.repository.model.Folder;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
+import com.liferay.portal.kernel.security.permission.PermissionCheckerFactoryUtil;
+import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
 import com.liferay.portal.kernel.service.GroupLocalService;
+import com.liferay.portal.kernel.service.ResourcePermissionLocalService;
+import com.liferay.portal.kernel.service.RoleLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
+import com.liferay.portal.kernel.service.UserLocalService;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
+import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.util.ArrayUtil;
 import com.liferay.portal.kernel.util.ContentTypes;
 import com.liferay.portal.kernel.util.HashMapBuilder;
@@ -330,6 +344,94 @@ public class
 	}
 
 	@Test
+	public void testCopyFolderShouldMapDefaultGroupRoleFromDepotToSite()
+		throws Exception {
+
+		FileEntry fileEntry = _addFileEntry(_depotParentFolder);
+
+		Folder folder = _copyFolder(_depotParentFolder, _groupParentFolder);
+
+		List<FileEntry> fileEntries = _dlAppService.getFileEntries(
+			_group.getGroupId(), folder.getFolderId());
+
+		FileEntry targetFileEntry = fileEntries.get(0);
+
+		Role siteMemberRole = _roleLocalService.getRole(
+			_group.getCompanyId(), RoleConstants.SITE_MEMBER);
+		Role userRole = _roleLocalService.getRole(
+			_group.getCompanyId(), RoleConstants.USER);
+
+		_assertMappedResourcePermission(
+			DLFolder.class.getName(), _depotParentFolder.getFolderId(),
+			userRole, folder.getFolderId(), siteMemberRole);
+		_assertMappedResourcePermission(
+			DLFileEntry.class.getName(), fileEntry.getFileEntryId(), userRole,
+			targetFileEntry.getFileEntryId(), siteMemberRole);
+
+		_user = UserTestUtil.addUser();
+
+		Assert.assertFalse(
+			_hasFolderPermission(folder, ActionKeys.ADD_DOCUMENT));
+
+		_userLocalService.addGroupUser(_group.getGroupId(), _user);
+
+		Assert.assertTrue(
+			_hasFolderPermission(folder, ActionKeys.ADD_DOCUMENT));
+	}
+
+	@Test
+	public void testCopyFolderShouldMapDefaultGroupRoleFromSiteToDepot()
+		throws Exception {
+
+		Role guestRole = _roleLocalService.getRole(
+			_group.getCompanyId(), RoleConstants.GUEST);
+
+		_resourcePermissionLocalService.setResourcePermissions(
+			_group.getCompanyId(), DLFolder.class.getName(),
+			ResourceConstants.SCOPE_INDIVIDUAL,
+			String.valueOf(_groupParentFolder.getFolderId()),
+			guestRole.getRoleId(), new String[0]);
+
+		Role siteMemberRole = _roleLocalService.getRole(
+			_group.getCompanyId(), RoleConstants.SITE_MEMBER);
+
+		_resourcePermissionLocalService.setResourcePermissions(
+			_group.getCompanyId(), DLFolder.class.getName(),
+			ResourceConstants.SCOPE_INDIVIDUAL,
+			String.valueOf(_groupParentFolder.getFolderId()),
+			siteMemberRole.getRoleId(),
+			new String[] {
+				ActionKeys.ADD_DOCUMENT, ActionKeys.DELETE, ActionKeys.VIEW
+			});
+
+		FileEntry fileEntry = _addFileEntry(_groupParentFolder);
+
+		Folder folder = _copyFolder(_groupParentFolder, _depotParentFolder);
+
+		List<FileEntry> fileEntries = _dlAppService.getFileEntries(
+			_depotGroup.getGroupId(), folder.getFolderId());
+
+		FileEntry targetFileEntry = fileEntries.get(0);
+
+		_assertMappedResourcePermission(
+			DLFileEntry.class.getName(), fileEntry.getFileEntryId(),
+			siteMemberRole, targetFileEntry.getFileEntryId(),
+			_roleLocalService.getRole(
+				_group.getCompanyId(), RoleConstants.USER));
+
+		_user = UserTestUtil.addUser();
+
+		_userLocalService.addGroupUser(_depotGroup.getGroupId(), _user);
+
+		Assert.assertTrue(
+			_hasFolderPermission(folder, ActionKeys.ADD_DOCUMENT));
+		Assert.assertFalse(
+			_hasFolderPermission(folder, ActionKeys.ADD_SUBFOLDER));
+		Assert.assertFalse(_hasFolderPermission(folder, ActionKeys.DELETE));
+		Assert.assertTrue(_hasFolderPermission(folder, ActionKeys.VIEW));
+	}
+
+	@Test
 	public void testCopyFolderShouldNotCopyAssetCategoriesNorAssetTagsToUnrelatedGroup()
 		throws Exception {
 
@@ -408,6 +510,69 @@ public class
 		return depotEntry;
 	}
 
+	private FileEntry _addFileEntry(Folder folder) throws Exception {
+		return _dlAppService.addFileEntry(
+			RandomTestUtil.randomString(), folder.getGroupId(),
+			folder.getFolderId(), _FILE_NAME, ContentTypes.TEXT_PLAIN,
+			_FILE_NAME, StringPool.BLANK, StringPool.BLANK, StringPool.BLANK,
+			new byte[0], null, null, null,
+			ServiceContextTestUtil.getServiceContext(folder.getGroupId()));
+	}
+
+	private void _assertMappedResourcePermission(
+			String name, long sourcePrimKey, Role sourceRole,
+			long targetPrimKey, Role targetRole)
+		throws Exception {
+
+		ResourcePermission sourceResourcePermission =
+			_resourcePermissionLocalService.getResourcePermission(
+				sourceRole.getCompanyId(), name,
+				ResourceConstants.SCOPE_INDIVIDUAL,
+				String.valueOf(sourcePrimKey), sourceRole.getRoleId());
+
+		ResourcePermission targetResourcePermission =
+			_resourcePermissionLocalService.fetchResourcePermission(
+				targetRole.getCompanyId(), name,
+				ResourceConstants.SCOPE_INDIVIDUAL,
+				String.valueOf(targetPrimKey), targetRole.getRoleId());
+
+		Assert.assertNotNull(targetResourcePermission);
+		Assert.assertEquals(
+			sourceResourcePermission.getActionIds(),
+			targetResourcePermission.getActionIds());
+
+		Assert.assertNull(
+			_resourcePermissionLocalService.fetchResourcePermission(
+				sourceRole.getCompanyId(), name,
+				ResourceConstants.SCOPE_INDIVIDUAL,
+				String.valueOf(targetPrimKey), sourceRole.getRoleId()));
+	}
+
+	private Folder _copyFolder(Folder sourceFolder, Folder targetParentFolder)
+		throws Exception {
+
+		_depotEntryGroupRelLocalService.addDepotEntryGroupRel(
+			_depotEntry.getDepotEntryId(), _group.getGroupId());
+
+		return _dlAppService.copyFolder(
+			sourceFolder.getRepositoryId(), sourceFolder.getFolderId(),
+			targetParentFolder.getRepositoryId(),
+			targetParentFolder.getFolderId(), new HashMap<>(),
+			_siteConnectedGroupGroupProvider.
+				getCurrentAndAncestorSiteAndDepotGroupIds(
+					targetParentFolder.getGroupId()),
+			ServiceContextTestUtil.getServiceContext(
+				targetParentFolder.getGroupId()));
+	}
+
+	private boolean _hasFolderPermission(Folder folder, String actionId)
+		throws Exception {
+
+		return _dlFolderModelResourcePermission.contains(
+			PermissionCheckerFactoryUtil.create(_user), folder.getFolderId(),
+			actionId);
+	}
+
 	private static final String _FILE_NAME = "Title.txt";
 
 	private AssetCategory _assetCategory;
@@ -440,6 +605,11 @@ public class
 	@Inject
 	private DLAppService _dlAppService;
 
+	@Inject(
+		filter = "model.class.name=com.liferay.document.library.kernel.model.DLFolder"
+	)
+	private ModelResourcePermission<DLFolder> _dlFolderModelResourcePermission;
+
 	@DeleteAfterTestRun
 	private Group _group;
 
@@ -449,6 +619,18 @@ public class
 	private Folder _groupParentFolder;
 
 	@Inject
+	private ResourcePermissionLocalService _resourcePermissionLocalService;
+
+	@Inject
+	private RoleLocalService _roleLocalService;
+
+	@Inject
 	private SiteConnectedGroupGroupProvider _siteConnectedGroupGroupProvider;
+
+	@DeleteAfterTestRun
+	private User _user;
+
+	@Inject
+	private UserLocalService _userLocalService;
 
 }
