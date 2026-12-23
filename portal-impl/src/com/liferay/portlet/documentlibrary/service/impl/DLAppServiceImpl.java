@@ -47,6 +47,9 @@ import com.liferay.portal.kernel.lock.LockManagerUtil;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.model.ResourceConstants;
+import com.liferay.portal.kernel.model.ResourcePermission;
+import com.liferay.portal.kernel.model.Role;
+import com.liferay.portal.kernel.model.role.RoleConstants;
 import com.liferay.portal.kernel.repository.InvalidRepositoryIdException;
 import com.liferay.portal.kernel.repository.Repository;
 import com.liferay.portal.kernel.repository.RepositoryException;
@@ -62,13 +65,16 @@ import com.liferay.portal.kernel.search.SearchContext;
 import com.liferay.portal.kernel.search.SearchException;
 import com.liferay.portal.kernel.security.permission.ActionKeys;
 import com.liferay.portal.kernel.security.permission.PermissionChecker;
+import com.liferay.portal.kernel.security.permission.ResourceActionsUtil;
 import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
 import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermissionRegistryUtil;
 import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermissionUtil;
 import com.liferay.portal.kernel.security.permission.resource.PortletResourcePermission;
 import com.liferay.portal.kernel.service.ResourcePermissionLocalService;
+import com.liferay.portal.kernel.service.RoleLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.persistence.RepositoryPersistence;
+import com.liferay.portal.kernel.service.persistence.ResourcePermissionPersistence;
 import com.liferay.portal.kernel.transaction.Propagation;
 import com.liferay.portal.kernel.transaction.TransactionCallbackUtil;
 import com.liferay.portal.kernel.transaction.Transactional;
@@ -805,7 +811,8 @@ public class DLAppServiceImpl extends DLAppServiceBaseImpl {
 
 		_copyResourcePermissions(
 			fileShortcut.getCompanyId(), DLFileShortcut.class.getName(),
-			fileShortcut.getRepositoryId(), fileShortcut.getFileShortcutId(),
+			fileShortcut.getGroupId(), fileShortcut.getRepositoryId(),
+			fileShortcut.getFileShortcutId(), targetFileShortcut.getGroupId(),
 			targetFileShortcut.getRepositoryId(),
 			targetFileShortcut.getFileShortcutId());
 
@@ -3441,7 +3448,8 @@ public class DLAppServiceImpl extends DLAppServiceBaseImpl {
 
 		_copyResourcePermissions(
 			fileEntry.getCompanyId(), DLFileEntry.class.getName(),
-			fileEntry.getRepositoryId(), fileEntry.getFileEntryId(),
+			fileEntry.getGroupId(), fileEntry.getRepositoryId(),
+			fileEntry.getFileEntryId(), targetFileEntry.getGroupId(),
 			targetFileEntry.getRepositoryId(),
 			targetFileEntry.getFileEntryId());
 
@@ -3494,7 +3502,8 @@ public class DLAppServiceImpl extends DLAppServiceBaseImpl {
 
 			_copyResourcePermissions(
 				sourceFolder.getCompanyId(), DLFolder.class.getName(),
-				sourceFolder.getRepositoryId(), sourceFolder.getFolderId(),
+				sourceFolder.getGroupId(), sourceFolder.getRepositoryId(),
+				sourceFolder.getFolderId(), targetFolder.getGroupId(),
 				targetFolder.getRepositoryId(), targetFolder.getFolderId());
 
 			return targetFolder;
@@ -3566,7 +3575,8 @@ public class DLAppServiceImpl extends DLAppServiceBaseImpl {
 
 		_copyResourcePermissions(
 			sourceFolder.getCompanyId(), DLFolder.class.getName(),
-			sourceFolder.getRepositoryId(), sourceFolder.getFolderId(),
+			sourceFolder.getGroupId(), sourceFolder.getRepositoryId(),
+			sourceFolder.getFolderId(), targetFolder.getGroupId(),
 			targetFolder.getRepositoryId(), targetFolder.getFolderId());
 
 		TransactionCallbackUtil.registerCommitCallback(
@@ -3623,8 +3633,10 @@ public class DLAppServiceImpl extends DLAppServiceBaseImpl {
 					_copyResourcePermissions(
 						fileShortcut.getCompanyId(),
 						DLFileShortcut.class.getName(),
+						fileShortcut.getGroupId(),
 						fileShortcut.getRepositoryId(),
 						fileShortcut.getFileShortcutId(),
+						targetFileShortcut.getGroupId(),
 						targetFileShortcut.getRepositoryId(),
 						targetFileShortcut.getFileShortcutId());
 				}
@@ -3658,9 +3670,9 @@ public class DLAppServiceImpl extends DLAppServiceBaseImpl {
 
 				_copyResourcePermissions(
 					currentFolder.getCompanyId(), DLFolder.class.getName(),
-					currentFolder.getRepositoryId(),
-					currentFolder.getFolderId(), newFolder.getRepositoryId(),
-					newFolder.getFolderId());
+					currentFolder.getGroupId(), currentFolder.getRepositoryId(),
+					currentFolder.getFolderId(), newFolder.getGroupId(),
+					newFolder.getRepositoryId(), newFolder.getFolderId());
 			}
 		}
 	}
@@ -3769,8 +3781,9 @@ public class DLAppServiceImpl extends DLAppServiceBaseImpl {
 	}
 
 	private void _copyResourcePermissions(
-			long companyId, String className, long sourceRepositoryId,
-			long sourceResourcePrimKey, long targetRepositoryId,
+			long companyId, String className, long sourceGroupId,
+			long sourceRepositoryId, long sourceResourcePrimKey,
+			long targetGroupId, long targetRepositoryId,
 			long targetResourcePrimKey)
 		throws PortalException {
 
@@ -3787,6 +3800,12 @@ public class DLAppServiceImpl extends DLAppServiceBaseImpl {
 
 		_resourcePermissionLocalService.copyModelResourcePermissions(
 			companyId, className, sourceResourcePrimKey, targetResourcePrimKey);
+
+		if (sourceGroupId != targetGroupId) {
+			_updateDefaultGroupRoleResourcePermissions(
+				companyId, className, sourceGroupId, targetGroupId,
+				targetResourcePrimKey);
+		}
 	}
 
 	private long[] _getAssetCategoryIds(
@@ -3890,6 +3909,61 @@ public class DLAppServiceImpl extends DLAppServiceBaseImpl {
 		}
 	}
 
+	private void _updateDefaultGroupRoleResourcePermissions(
+			long companyId, String className, long sourceGroupId,
+			long targetGroupId, long targetResourcePrimKey)
+		throws PortalException {
+
+		Role sourceRole = _roleLocalService.getDefaultGroupRole(sourceGroupId);
+		Role targetRole = _roleLocalService.getDefaultGroupRole(targetGroupId);
+
+		if (sourceRole.getRoleId() == targetRole.getRoleId()) {
+			return;
+		}
+
+		String primKey = String.valueOf(targetResourcePrimKey);
+
+		ResourcePermission resourcePermission =
+			_resourcePermissionPersistence.fetchByC_N_S_P_R(
+				companyId, className, ResourceConstants.SCOPE_INDIVIDUAL,
+				primKey, sourceRole.getRoleId());
+
+		if (resourcePermission == null) {
+			return;
+		}
+
+		List<String> resourceActions =
+			ResourceActionsUtil.getModelResourceActions(className);
+
+		Set<String> actionIds = new HashSet<>(
+			_resourcePermissionLocalService.
+				getAvailableResourcePermissionActionIds(
+					companyId, className, ResourceConstants.SCOPE_INDIVIDUAL,
+					primKey, targetRole.getRoleId(), resourceActions));
+
+		// The user role applies to every signed in user, so limit it to the
+		// default actions
+
+		if (Objects.equals(targetRole.getName(), RoleConstants.USER)) {
+			resourceActions =
+				ResourceActionsUtil.getModelResourceGroupDefaultActions(
+					className);
+		}
+
+		actionIds.addAll(
+			_resourcePermissionLocalService.
+				getAvailableResourcePermissionActionIds(
+					companyId, className, ResourceConstants.SCOPE_INDIVIDUAL,
+					primKey, sourceRole.getRoleId(), resourceActions));
+
+		_resourcePermissionLocalService.deleteResourcePermission(
+			resourcePermission);
+
+		_resourcePermissionLocalService.setResourcePermissions(
+			companyId, className, ResourceConstants.SCOPE_INDIVIDUAL, primKey,
+			targetRole.getRoleId(), actionIds.toArray(new String[0]));
+	}
+
 	private void _validateFolders(
 			long repositoryId, long sourceFolderId,
 			long destinationParentFolderId)
@@ -3958,5 +4032,11 @@ public class DLAppServiceImpl extends DLAppServiceBaseImpl {
 
 	@BeanReference(type = ResourcePermissionLocalService.class)
 	private ResourcePermissionLocalService _resourcePermissionLocalService;
+
+	@BeanReference(type = ResourcePermissionPersistence.class)
+	private ResourcePermissionPersistence _resourcePermissionPersistence;
+
+	@BeanReference(type = RoleLocalService.class)
+	private RoleLocalService _roleLocalService;
 
 }
