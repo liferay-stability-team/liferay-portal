@@ -5,6 +5,9 @@
 
 package com.liferay.layout.admin.web.internal.portlet.action;
 
+import com.liferay.asset.kernel.model.AssetCategory;
+import com.liferay.asset.kernel.service.AssetCategoryLocalService;
+import com.liferay.asset.kernel.service.AssetTagLocalService;
 import com.liferay.layout.admin.constants.LayoutAdminPortletKeys;
 import com.liferay.layout.admin.web.internal.handler.LayoutExceptionRequestHandlerUtil;
 import com.liferay.portal.kernel.json.JSONUtil;
@@ -19,6 +22,7 @@ import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.ServiceContextFactory;
 import com.liferay.portal.kernel.servlet.SessionErrors;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
+import com.liferay.portal.kernel.util.ArrayUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
@@ -29,9 +33,12 @@ import com.liferay.portal.kernel.util.WebKeys;
 import jakarta.portlet.ActionRequest;
 import jakarta.portlet.ActionResponse;
 
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -92,6 +99,8 @@ public class CopyLayoutMVCActionCommand extends BaseMVCActionCommand {
 				groupId, privateLayout, nameMap, false, false, copyPermissions,
 				sourcePlid, serviceContext);
 
+			Layout publishedLayout = targetLayout;
+
 			Layout draftLayout = targetLayout.fetchDraftLayout();
 
 			if (draftLayout != null) {
@@ -99,6 +108,13 @@ public class CopyLayoutMVCActionCommand extends BaseMVCActionCommand {
 			}
 
 			_layoutService.copyLayoutContent(sourceLayout, targetLayout);
+
+			_layoutLocalService.updateAsset(
+				themeDisplay.getUserId(), publishedLayout,
+				_getAssetCategoryIds(
+					serviceContext.getAssetCategoryIds(), sourceLayout),
+				_assetTagLocalService.getTagNames(
+					Layout.class.getName(), sourceLayout.getPlid()));
 
 			String redirect = ParamUtil.getString(actionRequest, "redirect");
 
@@ -127,6 +143,45 @@ public class CopyLayoutMVCActionCommand extends BaseMVCActionCommand {
 				actionRequest, actionResponse, exception);
 		}
 	}
+
+	private long[] _getAssetCategoryIds(
+		long[] selectedAssetCategoryIds, Layout sourceLayout) {
+
+		Set<Long> assetCategoryIds = new LinkedHashSet<>();
+		Set<Long> assetVocabularyIds = new HashSet<>();
+
+		for (long selectedAssetCategoryId : selectedAssetCategoryIds) {
+			AssetCategory assetCategory =
+				_assetCategoryLocalService.fetchAssetCategory(
+					selectedAssetCategoryId);
+
+			if (assetCategory == null) {
+				continue;
+			}
+
+			assetCategoryIds.add(assetCategory.getCategoryId());
+			assetVocabularyIds.add(assetCategory.getVocabularyId());
+		}
+
+		for (AssetCategory assetCategory :
+				_assetCategoryLocalService.getCategories(
+					Layout.class.getName(), sourceLayout.getPlid())) {
+
+			if (assetVocabularyIds.contains(assetCategory.getVocabularyId())) {
+				continue;
+			}
+
+			assetCategoryIds.add(assetCategory.getCategoryId());
+		}
+
+		return ArrayUtil.toLongArray(assetCategoryIds);
+	}
+
+	@Reference
+	private AssetCategoryLocalService _assetCategoryLocalService;
+
+	@Reference
+	private AssetTagLocalService _assetTagLocalService;
 
 	@Reference
 	private LayoutLocalService _layoutLocalService;
