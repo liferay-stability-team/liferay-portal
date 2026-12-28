@@ -25,6 +25,7 @@ type TDLFileEntry = {
 
 type TDLFileVersion = {
 	fileVersionId?: string;
+	version?: string;
 };
 
 export class JSONWebServicesDocumentLibraryApiHelper {

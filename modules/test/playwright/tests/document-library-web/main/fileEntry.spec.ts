@@ -1980,3 +1980,86 @@ test(
 		).toHaveAttribute('data-analytics-external-reference-code', uuid);
 	}
 );
+
+test(
+	'Saving a checked out document after dismissing the version dialog does not check it in',
+	{tag: '@LPD-124246'},
+	async ({
+		apiHelpers,
+		documentLibraryEditFilePage,
+		documentLibraryPage,
+		page,
+		site,
+	}) => {
+		const title = getRandomString();
+
+		const document = await apiHelpers.headlessDelivery.postDocument(
+			site.id,
+			createReadStream(path.join(__dirname, '/dependencies/image1.jpeg')),
+			{title}
+		);
+
+		const expectVersion = async (version: string) => {
+			const fileVersion =
+				await apiHelpers.jsonWebServicesDocumentLibrary.getLastestFileVersion(
+					String(document.id)
+				);
+
+			expect(fileVersion.version).toBe(version);
+		};
+
+		const versionDialog = page.getByRole('dialog');
+
+		const openVersionDialog = async () => {
+			await documentLibraryPage.goto(site.friendlyUrlPath);
+
+			await documentLibraryPage.goToEditFileEntry(title);
+
+			await clickAndExpectToBeVisible({
+				target: versionDialog,
+				timeout: 2000,
+				trigger: page.getByRole('button', {name: 'Save and Check In'}),
+			});
+		};
+
+		const saveAfterDismissingVersionDialog = async (buttonName: string) => {
+			await test.step(`Save after dismissing the dialog with ${buttonName}`, async () => {
+				await openVersionDialog();
+
+				await clickAndExpectToBeHidden({
+					target: versionDialog,
+					trigger: versionDialog.getByRole('button', {
+						name: buttonName,
+					}),
+				});
+
+				await documentLibraryEditFilePage.saveButton.click();
+
+				await waitForAlert(page);
+
+				await expectVersion('PWC');
+			});
+		};
+
+		await documentLibraryPage.goto(site.friendlyUrlPath);
+
+		await documentLibraryPage.goToFileEntryAction('Checkout', title);
+
+		await waitForAlert(page);
+
+		await saveAfterDismissingVersionDialog('Cancel');
+		await saveAfterDismissingVersionDialog('Close');
+
+		await test.step('Confirm the dialog', async () => {
+			await openVersionDialog();
+
+			await versionDialog
+				.getByRole('button', {exact: true, name: 'Save'})
+				.click();
+
+			await waitForAlert(page);
+
+			await expectVersion('2.0');
+		});
+	}
+);
