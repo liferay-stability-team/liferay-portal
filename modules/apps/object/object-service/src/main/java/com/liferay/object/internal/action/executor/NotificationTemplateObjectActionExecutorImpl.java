@@ -14,6 +14,7 @@ import com.liferay.notification.type.NotificationTypeServiceTracker;
 import com.liferay.object.action.executor.BaseObjectActionExecutor;
 import com.liferay.object.action.executor.ObjectActionExecutor;
 import com.liferay.object.constants.ObjectActionExecutorConstants;
+import com.liferay.object.entry.util.ObjectEntryThreadLocal;
 import com.liferay.object.internal.action.util.ObjectEntryVariablesUtil;
 import com.liferay.object.internal.notification.term.evaluator.util.ObjectDefinitionNotificationTermEvaluatorUtil;
 import com.liferay.object.model.ObjectDefinition;
@@ -21,6 +22,7 @@ import com.liferay.object.model.ObjectField;
 import com.liferay.object.service.ObjectDefinitionLocalService;
 import com.liferay.object.service.ObjectFieldLocalService;
 import com.liferay.object.system.SystemObjectDefinitionManagerRegistry;
+import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.portal.kernel.json.JSONObject;
 import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.UnicodeProperties;
@@ -85,35 +87,42 @@ public class NotificationTemplateObjectActionExecutorImpl
 					payloadJSONObject, _systemObjectDefinitionManagerRegistry));
 		}
 
-		notificationType.sendNotification(
-			new NotificationContextBuilder(
-			).className(
-				sourceObjectDefinition.getClassName()
-			).classPK(
-				GetterUtil.getLong(termValues.get("id"))
-			).companyId(
-				sourceObjectDefinition.getCompanyId()
-			).externalReferenceCode(
-				GetterUtil.getString(termValues.get("externalReferenceCode"))
-			).groupId(
-				GetterUtil.getLong(termValues.get("groupId"))
-			).notificationTemplate(
-				notificationTemplate
-			).termValues(
-				termValues
-			).userId(
-				userId
-			).parentClassPK(
-				GetterUtil.getLong(targetValues.get("parentClassPK"))
-			).portletId(
-				sourceObjectDefinition.getPortletId()
-			).preferredLanguageId(
-				payloadJSONObject.getString("preferredLanguageId")
-			).usePreferredLanguageForGuests(
-				GetterUtil.getBoolean(
-					parametersUnicodeProperties.get(
-						"usePreferredLanguageForGuests"))
-			).build());
+		try (SafeCloseable safeCloseable =
+				ObjectEntryThreadLocal.
+					setSkipObjectEntryResourcePermissionWithSafeCloseable(
+						true)) {
+
+			notificationType.sendNotification(
+				new NotificationContextBuilder(
+				).className(
+					sourceObjectDefinition.getClassName()
+				).classPK(
+					GetterUtil.getLong(termValues.get("id"))
+				).companyId(
+					sourceObjectDefinition.getCompanyId()
+				).externalReferenceCode(
+					GetterUtil.getString(
+						termValues.get("externalReferenceCode"))
+				).groupId(
+					GetterUtil.getLong(termValues.get("groupId"))
+				).notificationTemplate(
+					notificationTemplate
+				).parentClassPK(
+					GetterUtil.getLong(targetValues.get("parentClassPK"))
+				).portletId(
+					sourceObjectDefinition.getPortletId()
+				).preferredLanguageId(
+					payloadJSONObject.getString("preferredLanguageId")
+				).termValues(
+					termValues
+				).usePreferredLanguageForGuests(
+					GetterUtil.getBoolean(
+						parametersUnicodeProperties.get(
+							"usePreferredLanguageForGuests"))
+				).userId(
+					userId
+				).build());
+		}
 	}
 
 	@Override

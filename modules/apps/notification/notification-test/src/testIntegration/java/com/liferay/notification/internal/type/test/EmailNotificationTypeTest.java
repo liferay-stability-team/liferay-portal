@@ -272,11 +272,6 @@ public class EmailNotificationTypeTest extends BaseNotificationTypeTest {
 			String.valueOf(guestUser.getCompanyId()), guestRole.getRoleId(),
 			ObjectActionKeys.ADD_OBJECT_ENTRY);
 		resourcePermissionLocalService.addResourcePermission(
-			guestUser.getCompanyId(), childObjectDefinition.getClassName(),
-			ResourceConstants.SCOPE_COMPANY,
-			String.valueOf(guestUser.getCompanyId()), guestRole.getRoleId(),
-			ActionKeys.VIEW);
-		resourcePermissionLocalService.addResourcePermission(
 			guestUser.getCompanyId(), ListTypeDefinition.class.getName(),
 			ResourceConstants.SCOPE_COMPANY,
 			String.valueOf(guestUser.getCompanyId()), guestRole.getRoleId(),
