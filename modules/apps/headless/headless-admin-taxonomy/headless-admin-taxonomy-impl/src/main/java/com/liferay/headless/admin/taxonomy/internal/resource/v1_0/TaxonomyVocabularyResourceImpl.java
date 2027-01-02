@@ -39,7 +39,9 @@ import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.GroupConstants;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.model.Organization;
+import com.liferay.portal.kernel.model.Role;
 import com.liferay.portal.kernel.model.User;
+import com.liferay.portal.kernel.model.role.RoleConstants;
 import com.liferay.portal.kernel.search.BooleanClause;
 import com.liferay.portal.kernel.search.BooleanClauseOccur;
 import com.liferay.portal.kernel.search.BooleanQuery;
@@ -51,8 +53,11 @@ import com.liferay.portal.kernel.search.filter.TermsFilter;
 import com.liferay.portal.kernel.security.permission.ActionKeys;
 import com.liferay.portal.kernel.security.permission.ResourceActionsUtil;
 import com.liferay.portal.kernel.service.GroupLocalService;
+import com.liferay.portal.kernel.service.ResourcePermissionService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.UserLocalService;
+import com.liferay.portal.kernel.service.permission.ModelPermissions;
+import com.liferay.portal.kernel.service.permission.ModelPermissionsFactory;
 import com.liferay.portal.kernel.util.ArrayUtil;
 import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
@@ -234,6 +239,8 @@ public class TaxonomyVocabularyResourceImpl
 					assetVocabulary.getSettings()),
 				assetVocabulary.getGroupId());
 		}
+
+		_setIndividualResourcePermissions(assetVocabulary, taxonomyVocabulary);
 
 		assetVocabulary = _assetVocabularyService.updateVocabulary(
 			taxonomyVocabulary.getExternalReferenceCode(),
@@ -1079,6 +1086,52 @@ public class TaxonomyVocabularyResourceImpl
 		return AssetVocabularyConstants.VISIBILITY_TYPE_PUBLIC;
 	}
 
+	private void _setIndividualResourcePermissions(
+			AssetVocabulary assetVocabulary,
+			TaxonomyVocabulary taxonomyVocabulary)
+		throws Exception {
+
+		TaxonomyVocabulary.ViewableBy viewableBy =
+			taxonomyVocabulary.getViewableBy();
+
+		if ((viewableBy != TaxonomyVocabulary.ViewableBy.ANYONE) &&
+			(viewableBy != TaxonomyVocabulary.ViewableBy.MEMBERS)) {
+
+			return;
+		}
+
+		ModelPermissions modelPermissions =
+			ModelPermissionsFactory.createWithDefaultPermissions(
+				AssetVocabulary.class.getName());
+
+		_resourcePermissionService.setIndividualResourcePermissions(
+			assetVocabulary.getGroupId(), assetVocabulary.getCompanyId(),
+			AssetVocabulary.class.getName(),
+			String.valueOf(assetVocabulary.getVocabularyId()),
+			HashMapBuilder.put(
+				() -> {
+					Role role = roleLocalService.getDefaultGroupRole(
+						assetVocabulary.getGroupId());
+
+					return role.getRoleId();
+				},
+				modelPermissions.getActionIds(
+					RoleConstants.PLACEHOLDER_DEFAULT_GROUP_ROLE)
+			).put(
+				() -> {
+					if (viewableBy != TaxonomyVocabulary.ViewableBy.ANYONE) {
+						return null;
+					}
+
+					Role role = roleLocalService.getRole(
+						assetVocabulary.getCompanyId(), RoleConstants.GUEST);
+
+					return role.getRoleId();
+				},
+				modelPermissions.getActionIds(RoleConstants.GUEST)
+			).build());
+	}
+
 	private TaxonomyVocabulary _toTaxonomyVocabulary(
 		AssetVocabulary assetVocabulary) {
 
@@ -1209,6 +1262,8 @@ public class TaxonomyVocabularyResourceImpl
 			}
 		}
 
+		_setIndividualResourcePermissions(assetVocabulary, taxonomyVocabulary);
+
 		return _assetVocabularyService.updateVocabulary(
 			(taxonomyVocabulary.getExternalReferenceCode() == null) ?
 				assetVocabulary.getExternalReferenceCode() :
@@ -1276,6 +1331,9 @@ public class TaxonomyVocabularyResourceImpl
 
 	@Reference
 	private Portal _portal;
+
+	@Reference
+	private ResourcePermissionService _resourcePermissionService;
 
 	@Reference
 	private UserLocalService _userLocalService;
