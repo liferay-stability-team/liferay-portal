@@ -5,7 +5,10 @@
 
 package com.liferay.portal.background.task.internal.upgrade.v2_0_1;
 
+import com.liferay.petra.string.StringBundler;
 import com.liferay.portal.kernel.backgroundtask.BackgroundTaskThreadLocalManager;
+import com.liferay.portal.kernel.dao.db.DBManagerUtil;
+import com.liferay.portal.kernel.dao.db.DBType;
 import com.liferay.portal.kernel.json.JSONFactoryUtil;
 import com.liferay.portal.kernel.upgrade.UpgradeProcess;
 import com.liferay.portal.kernel.util.LoggingTimer;
@@ -30,9 +33,22 @@ public class BackgroundTaskCompanyIdUpgradeProcess extends UpgradeProcess {
 
 	@Override
 	protected void doUpgrade() throws Exception {
+		boolean autoCommit = connection.getAutoCommit();
+
 		try (LoggingTimer loggingTimer = new LoggingTimer()) {
+
+			// PostgreSQL ignores the fetch size and loads the whole result set
+			// into memory unless auto commit is disabled
+
+			if (DBManagerUtil.getDBType() == DBType.POSTGRESQL) {
+				connection.setAutoCommit(false);
+			}
+
 			processConcurrently(
-				"select backgroundTaskId, taskContextMap from BackgroundTask",
+				StringBundler.concat(
+					"select backgroundTaskId, taskContextMap from ",
+					"BackgroundTask where taskContextMap like '%companyId%' ",
+					"or taskContextMap not like '%:%'"),
 				"update BackgroundTask set taskContextMap = ? where " +
 					"backgroundTaskId = ?",
 				resultSet -> new Object[] {
@@ -84,6 +100,9 @@ public class BackgroundTaskCompanyIdUpgradeProcess extends UpgradeProcess {
 					}
 				},
 				null);
+		}
+		finally {
+			connection.setAutoCommit(autoCommit);
 		}
 	}
 

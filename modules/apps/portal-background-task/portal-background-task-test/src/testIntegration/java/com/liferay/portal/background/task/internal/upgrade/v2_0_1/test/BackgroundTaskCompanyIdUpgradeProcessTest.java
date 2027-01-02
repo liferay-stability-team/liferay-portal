@@ -7,6 +7,7 @@ package com.liferay.portal.background.task.internal.upgrade.v2_0_1.test;
 
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
 import com.liferay.counter.kernel.service.CounterLocalService;
+import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.portal.background.task.model.BackgroundTask;
 import com.liferay.portal.background.task.service.BackgroundTaskLocalService;
 import com.liferay.portal.kernel.dao.db.DB;
@@ -14,6 +15,7 @@ import com.liferay.portal.kernel.dao.db.DBManagerUtil;
 import com.liferay.portal.kernel.dao.orm.EntityCache;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
+import com.liferay.portal.kernel.test.util.PropsValuesTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.upgrade.UpgradeProcess;
 import com.liferay.portal.kernel.util.HashMapBuilder;
@@ -25,9 +27,10 @@ import com.liferay.portal.upgrade.test.util.UpgradeTestUtil;
 
 import java.io.Serializable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import org.junit.Assert;
 import org.junit.Before;
@@ -68,8 +71,7 @@ public class BackgroundTaskCompanyIdUpgradeProcessTest {
 		Map<String, Serializable> taskContextMap =
 			_backgroundTask.getTaskContextMap();
 
-		Assert.assertTrue(
-			Objects.equals(_getTaskContextMap(true), taskContextMap));
+		Assert.assertEquals(_getTaskContextMap(true), taskContextMap);
 
 		_upgradeProcess.upgrade();
 
@@ -80,8 +82,9 @@ public class BackgroundTaskCompanyIdUpgradeProcessTest {
 
 		taskContextMap = _backgroundTask.getTaskContextMap();
 
-		Assert.assertTrue(
-			Objects.equals(_getTaskContextMap(false), taskContextMap));
+		Assert.assertEquals(_getTaskContextMap(false), taskContextMap);
+
+		_testUpgradeWithMultipleFetches();
 	}
 
 	@Test
@@ -147,11 +150,45 @@ public class BackgroundTaskCompanyIdUpgradeProcessTest {
 		).build();
 	}
 
+	private void _testUpgradeWithMultipleFetches() throws Exception {
+		for (int i = 0; i < 5; i++) {
+			BackgroundTask backgroundTask =
+				_backgroundTaskLocalService.createBackgroundTask(
+					_counterLocalService.increment());
+
+			backgroundTask.setTaskContextMap(_getTaskContextMap(true));
+
+			_backgroundTasks.add(
+				_backgroundTaskLocalService.updateBackgroundTask(
+					backgroundTask));
+		}
+
+		try (SafeCloseable safeCloseable =
+				PropsValuesTestUtil.swapWithSafeCloseable(
+					"UPGRADE_CONCURRENT_FETCH_SIZE", 2)) {
+
+			_upgradeProcess.upgrade();
+		}
+
+		_entityCache.clearCache();
+
+		for (BackgroundTask backgroundTask : _backgroundTasks) {
+			backgroundTask = _backgroundTaskLocalService.getBackgroundTask(
+				backgroundTask.getBackgroundTaskId());
+
+			Assert.assertEquals(
+				_getTaskContextMap(false), backgroundTask.getTaskContextMap());
+		}
+	}
+
 	@DeleteAfterTestRun
 	private BackgroundTask _backgroundTask;
 
 	@Inject
 	private BackgroundTaskLocalService _backgroundTaskLocalService;
+
+	@DeleteAfterTestRun
+	private final List<BackgroundTask> _backgroundTasks = new ArrayList<>();
 
 	@Inject
 	private CounterLocalService _counterLocalService;
