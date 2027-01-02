@@ -20,6 +20,7 @@ import com.liferay.journal.service.JournalArticleLocalService;
 import com.liferay.journal.test.util.JournalTestUtil;
 import com.liferay.petra.function.UnsafeConsumer;
 import com.liferay.petra.io.unsync.UnsyncByteArrayInputStream;
+import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.cache.MultiVMPool;
@@ -28,6 +29,7 @@ import com.liferay.portal.kernel.exception.NoSuchUserException;
 import com.liferay.portal.kernel.language.LanguageUtil;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
+import com.liferay.portal.kernel.test.util.PropsValuesTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
@@ -49,6 +51,7 @@ import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.upgrade.registry.UpgradeStepRegistrator;
 import com.liferay.portal.upgrade.test.util.UpgradeTestUtil;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -72,7 +75,7 @@ public class DDMFieldAttributeUpgradeProcessTest {
 	@Test
 	public void testUpgradeProcess() throws Exception {
 		_addDLFileEntry(StringUtil.randomId());
-		_addJournalArticle(
+		_journalArticle = _addJournalArticle(
 			StringBundler.concat(
 				"<img src=\"",
 				DLURLHelperUtil.getPreviewURL(
@@ -130,6 +133,8 @@ public class DDMFieldAttributeUpgradeProcessTest {
 		_assertContains(
 			journalArticle.getContent(),
 			"data-fileentryid=\"" + _dlFileEntry.getFileEntryId() + "\"");
+
+		_testUpgradeProcessWithMultipleFetches();
 	}
 
 	@Test
@@ -138,7 +143,7 @@ public class DDMFieldAttributeUpgradeProcessTest {
 
 		_addDLFileEntry(StringUtil.randomId());
 
-		_addJournalArticle(
+		_journalArticle = _addJournalArticle(
 			StringBundler.concat(
 				"<img data-fileentryid=\"0\" src=\"", _getPreviewURL(),
 				"\"/>"));
@@ -157,7 +162,7 @@ public class DDMFieldAttributeUpgradeProcessTest {
 	public void testUpgradeProcessWithHTMLDocumentValue() throws Exception {
 		_addDLFileEntry(StringUtil.randomId());
 
-		_addJournalArticle(
+		_journalArticle = _addJournalArticle(
 			StringBundler.concat(
 				"<html lang=\"en\"><head><title>",
 				RandomTestUtil.randomString(), "</title></head><body><img ",
@@ -182,7 +187,7 @@ public class DDMFieldAttributeUpgradeProcessTest {
 		String pictureElement = StringBundler.concat(
 			"<picture><img src=\"", _getPreviewURL(), "\"/></picture>");
 
-		_addJournalArticle(pictureElement);
+		_journalArticle = _addJournalArticle(pictureElement);
 
 		_runUpgrade();
 
@@ -195,7 +200,7 @@ public class DDMFieldAttributeUpgradeProcessTest {
 	@Test
 	public void testUpgradeProcessWithLegacyEscapedImageURL() throws Exception {
 		_addDLFileEntry("large file name.png");
-		_addJournalArticle(
+		_journalArticle = _addJournalArticle(
 			StringBundler.concat(
 				"<img src=\"/documents/", _dlFileEntry.getGroupId(),
 				StringPool.SLASH, _dlFileEntry.getFolderId(), StringPool.SLASH,
@@ -221,7 +226,7 @@ public class DDMFieldAttributeUpgradeProcessTest {
 		String externalImgTag = "<img src=\"http://example.com/image.png\"/>";
 		String paragraph = "<p>" + RandomTestUtil.randomString(100) + "</p>";
 
-		_addJournalArticle(
+		_journalArticle = _addJournalArticle(
 			StringBundler.concat(
 				paragraph, externalImgTag, "<img src=\"", _getPreviewURL(),
 				"\"/>"));
@@ -248,14 +253,14 @@ public class DDMFieldAttributeUpgradeProcessTest {
 				TestPropsValues.getGroupId()));
 	}
 
-	private void _addJournalArticle(String content) throws Exception {
+	private JournalArticle _addJournalArticle(String content) throws Exception {
 		boolean portletImportInProcess =
 			ExportImportThreadLocal.isPortletImportInProcess();
 
 		try {
 			ExportImportThreadLocal.setPortletImportInProcess(true);
 
-			_journalArticle = JournalTestUtil.addArticleWithXMLContent(
+			return JournalTestUtil.addArticleWithXMLContent(
 				DDMStructureTestUtil.getSampleStructuredContent(
 					"content",
 					Collections.singletonList(
@@ -312,6 +317,29 @@ public class DDMFieldAttributeUpgradeProcessTest {
 		_multiVMPool.clear();
 	}
 
+	private void _testUpgradeProcessWithMultipleFetches() throws Exception {
+		for (int i = 0; i < 5; i++) {
+			_journalArticles.add(
+				_addJournalArticle("<img src=\"" + _getPreviewURL() + "\"/>"));
+		}
+
+		try (SafeCloseable safeCloseable =
+				PropsValuesTestUtil.swapWithSafeCloseable(
+					"UPGRADE_CONCURRENT_FETCH_SIZE", 2)) {
+
+			_runUpgrade();
+		}
+
+		for (JournalArticle journalArticle : _journalArticles) {
+			journalArticle = _journalArticleLocalService.getJournalArticle(
+				journalArticle.getId());
+
+			_assertContains(
+				journalArticle.getContent(),
+				"data-fileentryid=\"" + _dlFileEntry.getFileEntryId() + "\"");
+		}
+	}
+
 	private static final String _CLASS_NAME =
 		"com.liferay.dynamic.data.mapping.internal.upgrade.v5_6_1." +
 			"DDMFieldAttributeUpgradeProcess";
@@ -333,6 +361,9 @@ public class DDMFieldAttributeUpgradeProcessTest {
 
 	@Inject
 	private JournalArticleLocalService _journalArticleLocalService;
+
+	@DeleteAfterTestRun
+	private final List<JournalArticle> _journalArticles = new ArrayList<>();
 
 	@Inject
 	private MultiVMPool _multiVMPool;
