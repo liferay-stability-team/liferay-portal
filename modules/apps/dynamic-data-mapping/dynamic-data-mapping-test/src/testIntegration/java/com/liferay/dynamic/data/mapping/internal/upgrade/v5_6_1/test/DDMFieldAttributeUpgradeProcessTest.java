@@ -20,6 +20,7 @@ import com.liferay.journal.service.JournalArticleLocalService;
 import com.liferay.journal.test.util.JournalTestUtil;
 import com.liferay.petra.function.UnsafeConsumer;
 import com.liferay.petra.io.unsync.UnsyncByteArrayInputStream;
+import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.cache.MultiVMPool;
@@ -28,6 +29,7 @@ import com.liferay.portal.kernel.exception.NoSuchUserException;
 import com.liferay.portal.kernel.language.LanguageUtil;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
+import com.liferay.portal.kernel.test.util.PropsValuesTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
@@ -49,6 +51,7 @@ import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.upgrade.registry.UpgradeStepRegistrator;
 import com.liferay.portal.upgrade.test.util.UpgradeTestUtil;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -130,6 +133,8 @@ public class DDMFieldAttributeUpgradeProcessTest {
 		_assertContains(
 			journalArticle.getContent(),
 			"data-fileentryid=\"" + _dlFileEntry.getFileEntryId() + "\"");
+
+		_testUpgradeProcessWithMultipleFetches();
 	}
 
 	@Test
@@ -249,26 +254,7 @@ public class DDMFieldAttributeUpgradeProcessTest {
 	}
 
 	private void _addJournalArticle(String content) throws Exception {
-		boolean portletImportInProcess =
-			ExportImportThreadLocal.isPortletImportInProcess();
-
-		try {
-			ExportImportThreadLocal.setPortletImportInProcess(true);
-
-			_journalArticle = JournalTestUtil.addArticleWithXMLContent(
-				DDMStructureTestUtil.getSampleStructuredContent(
-					"content",
-					Collections.singletonList(
-						HashMapBuilder.put(
-							LocaleUtil.US, content
-						).build()),
-					LanguageUtil.getLanguageId(LocaleUtil.US)),
-				"BASIC-WEB-CONTENT", "BASIC-WEB-CONTENT");
-		}
-		finally {
-			ExportImportThreadLocal.setPortletImportInProcess(
-				portletImportInProcess);
-		}
+		_journalArticle = _createJournalArticle(content);
 	}
 
 	private void _assertContains(String content, String fragment) {
@@ -289,6 +275,31 @@ public class DDMFieldAttributeUpgradeProcessTest {
 
 	private void _assertNotContains(String content, String fragment) {
 		Assert.assertFalse(content, content.contains(fragment));
+	}
+
+	private JournalArticle _createJournalArticle(String content)
+		throws Exception {
+
+		boolean portletImportInProcess =
+			ExportImportThreadLocal.isPortletImportInProcess();
+
+		try {
+			ExportImportThreadLocal.setPortletImportInProcess(true);
+
+			return JournalTestUtil.addArticleWithXMLContent(
+				DDMStructureTestUtil.getSampleStructuredContent(
+					"content",
+					Collections.singletonList(
+						HashMapBuilder.put(
+							LocaleUtil.US, content
+						).build()),
+					LanguageUtil.getLanguageId(LocaleUtil.US)),
+				"BASIC-WEB-CONTENT", "BASIC-WEB-CONTENT");
+		}
+		finally {
+			ExportImportThreadLocal.setPortletImportInProcess(
+				portletImportInProcess);
+		}
 	}
 
 	private JournalArticle _getJournalArticle() throws Exception {
@@ -312,6 +323,30 @@ public class DDMFieldAttributeUpgradeProcessTest {
 		_multiVMPool.clear();
 	}
 
+	private void _testUpgradeProcessWithMultipleFetches() throws Exception {
+		for (int i = 0; i < 5; i++) {
+			_journalArticles.add(
+				_createJournalArticle(
+					"<img src=\"" + _getPreviewURL() + "\"/>"));
+		}
+
+		try (SafeCloseable safeCloseable =
+				PropsValuesTestUtil.swapWithSafeCloseable(
+					"UPGRADE_CONCURRENT_FETCH_SIZE", 2)) {
+
+			_runUpgrade();
+		}
+
+		for (JournalArticle journalArticle : _journalArticles) {
+			journalArticle = _journalArticleLocalService.getJournalArticle(
+				journalArticle.getId());
+
+			_assertContains(
+				journalArticle.getContent(),
+				"data-fileentryid=\"" + _dlFileEntry.getFileEntryId() + "\"");
+		}
+	}
+
 	private static final String _CLASS_NAME =
 		"com.liferay.dynamic.data.mapping.internal.upgrade.v5_6_1." +
 			"DDMFieldAttributeUpgradeProcess";
@@ -333,6 +368,9 @@ public class DDMFieldAttributeUpgradeProcessTest {
 
 	@Inject
 	private JournalArticleLocalService _journalArticleLocalService;
+
+	@DeleteAfterTestRun
+	private final List<JournalArticle> _journalArticles = new ArrayList<>();
 
 	@Inject
 	private MultiVMPool _multiVMPool;
