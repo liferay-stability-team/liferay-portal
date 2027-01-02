@@ -15,6 +15,7 @@ import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.dao.db.DB;
 import com.liferay.portal.kernel.dao.db.DBManagerUtil;
+import com.liferay.portal.kernel.dao.db.DBType;
 import com.liferay.portal.kernel.dao.jdbc.AutoBatchPreparedStatementUtil;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.log.Log;
@@ -30,6 +31,7 @@ import com.liferay.portal.kernel.service.UserLocalService;
 import com.liferay.portal.kernel.upgrade.UpgradeProcess;
 import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.HttpComponentsUtil;
+import com.liferay.portal.kernel.util.PropsValues;
 
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -79,18 +81,34 @@ public class DDMFieldAttributeUpgradeProcess extends UpgradeProcess {
 				"DDMField.ctCollectionId = DDMFieldAttribute.ctCollectionId ",
 				"and DDMField.fieldId = DDMFieldAttribute.fieldId where ",
 				"DDMStructure.classNameId = ? and DDMField.fieldType = ",
-				"'rich_text'");
+				"'rich_text' and ((DDMFieldAttribute.largeAttributeValue like ",
+				"'%/documents/%' and DDMFieldAttribute.largeAttributeValue ",
+				"like '%<img%') or (DDMFieldAttribute.smallAttributeValue ",
+				"like '%/documents/%' and DDMFieldAttribute.",
+				"smallAttributeValue like '%<img%'))");
 
 			String updateSQL =
 				"update DDMFieldAttribute set largeAttributeValue = ?, " +
 					"smallAttributeValue = ? where ctCollectionId = ? and " +
 						"fieldAttributeId = ?";
 
+			boolean autoCommit = connection.getAutoCommit();
+
+			// PostgreSQL ignores the fetch size and loads the whole result set
+			// into memory unless auto commit is disabled
+
+			if (db.getDBType() == DBType.POSTGRESQL) {
+				connection.setAutoCommit(false);
+			}
+
 			try (PreparedStatement preparedStatement1 =
 					connection.prepareStatement(selectSQL);
 				PreparedStatement preparedStatement2 =
 					AutoBatchPreparedStatementUtil.autoBatch(
 						connection, updateSQL)) {
+
+				preparedStatement1.setFetchSize(
+					PropsValues.UPGRADE_CONCURRENT_FETCH_SIZE);
 
 				preparedStatement1.setLong(
 					1,
@@ -129,6 +147,9 @@ public class DDMFieldAttributeUpgradeProcess extends UpgradeProcess {
 				}
 
 				preparedStatement2.executeBatch();
+			}
+			finally {
+				connection.setAutoCommit(autoCommit);
 			}
 		}
 	}
